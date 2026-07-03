@@ -1,0 +1,129 @@
+import { db } from '../config/database.js'
+
+function option(value, label, meta = '', extra = {}) {
+  return {
+    value: String(value),
+    label,
+    option: meta ? `${value} - ${label} (${meta})` : `${value} - ${label}`,
+    ...extra,
+  }
+}
+
+export async function getLookups() {
+  const [
+    [owners],
+    [properties],
+    [units],
+    [tenants],
+    [leases],
+    [invoices],
+    [users],
+    [roles],
+    [vendors],
+    [maintenanceRequests],
+    [workOrders],
+    [vendorBills],
+    [quotes],
+  ] = await Promise.all([
+    db.query('SELECT id, full_name FROM owners WHERE is_active = 1 ORDER BY full_name'),
+    db.query('SELECT id, title FROM properties ORDER BY title'),
+    db.query(
+      `SELECT u.id, u.unit_number, u.availability_status, p.title AS property_title
+       FROM units u
+       JOIN properties p ON p.id = u.property_id
+       WHERE u.is_active = 1
+       ORDER BY p.title, u.unit_number`,
+    ),
+    db.query('SELECT id, full_name, status FROM tenants ORDER BY full_name'),
+    db.query(
+      `SELECT l.id, l.status, t.full_name AS tenant_name, u.unit_number, p.title AS property_title
+       FROM leases l
+       JOIN tenants t ON t.id = l.tenant_id
+       JOIN units u ON u.id = l.unit_id
+       JOIN properties p ON p.id = u.property_id
+       ORDER BY l.start_date DESC`,
+    ),
+    db.query(
+      `SELECT i.id, i.invoice_number, i.status, i.amount_due, i.amount_paid,
+        GREATEST(i.amount_due - i.amount_paid, 0) AS balance, t.full_name AS tenant_name
+       FROM invoices i
+       JOIN leases l ON l.id = i.lease_id
+       JOIN tenants t ON t.id = l.tenant_id
+       ORDER BY i.id DESC`,
+    ),
+    db.query('SELECT id, full_name, role_name FROM users WHERE is_active = 1 ORDER BY full_name'),
+    db.query('SELECT id, name FROM roles ORDER BY name'),
+    db.query(`SELECT id, name, service_category FROM vendors WHERE is_active = 1 ORDER BY name`),
+    db.query(
+      `SELECT mr.id, mr.category, mr.status, CONCAT(p.title, ' ', u.unit_number) AS unit_label
+       FROM maintenance_requests mr JOIN units u ON u.id = mr.unit_id
+       JOIN properties p ON p.id = u.property_id
+       WHERE mr.status NOT IN ('Closed', 'Rejected') ORDER BY mr.created_at DESC`,
+    ),
+    db.query(
+      `SELECT wo.id, wo.status, wo.cost_amount, v.name AS vendor_name,
+        CONCAT(p.title, ' ', u.unit_number) AS unit_label
+       FROM work_orders wo JOIN maintenance_requests mr ON mr.id = wo.maintenance_request_id
+       JOIN units u ON u.id = mr.unit_id JOIN properties p ON p.id = u.property_id
+       LEFT JOIN vendors v ON v.id = wo.vendor_id ORDER BY wo.created_at DESC`,
+    ),
+    db.query(
+      `SELECT vb.id, vb.invoice_number, vb.status, vb.amount, vb.paid_amount, v.name AS vendor_name
+       FROM vendor_bills vb JOIN vendors v ON v.id = vb.vendor_id
+       WHERE vb.status NOT IN ('Paid', 'Cancelled') ORDER BY vb.created_at DESC`,
+    ),
+    db.query(
+      `SELECT q.id, q.amount, v.name AS vendor_name, CONCAT(p.title, ' ', u.unit_number) AS unit_label
+       FROM work_order_quotes q JOIN vendors v ON v.id = q.vendor_id
+       JOIN maintenance_requests mr ON mr.id = q.maintenance_request_id
+       JOIN units u ON u.id = mr.unit_id JOIN properties p ON p.id = u.property_id
+       WHERE q.status = 'Approved' ORDER BY q.created_at DESC`,
+    ),
+  ])
+
+  return {
+    owners: owners.map((owner) => option(owner.id, owner.full_name)),
+    properties: properties.map((property) => option(property.id, property.title)),
+    units: units.map((unit) => option(
+      unit.id,
+      `${unit.property_title} ${unit.unit_number}`,
+      unit.availability_status,
+    )),
+    vacantUnits: units
+      .filter((unit) => unit.availability_status === 'Vacant')
+      .map((unit) => option(unit.id, `${unit.property_title} ${unit.unit_number}`, unit.availability_status)),
+    tenants: tenants.map((tenant) => option(tenant.id, tenant.full_name, tenant.status)),
+    leases: leases.map((lease) => option(
+      lease.id,
+      `${lease.tenant_name} - ${lease.property_title} ${lease.unit_number}`,
+      lease.status,
+    )),
+    invoices: invoices.map((invoice) => option(
+      invoice.id,
+      `${invoice.invoice_number} - ${invoice.tenant_name}`,
+      `${invoice.status}; balance KES ${Number(invoice.balance).toLocaleString('en-KE')}`,
+      {
+        amountDue: Number(invoice.amount_due),
+        amountPaid: Number(invoice.amount_paid),
+        balance: Number(invoice.balance),
+      },
+    )),
+    users: users.map((user) => option(user.id, user.full_name, user.role_name)),
+    roles: roles.map((role) => option(role.id, role.name)),
+    vendors: vendors.map((vendor) => option(vendor.id, vendor.name, vendor.service_category)),
+    maintenanceRequests: maintenanceRequests.map((request) => option(request.id, `${request.unit_label} - ${request.category}`, request.status)),
+    workOrders: workOrders.map((workOrder) => option(
+      workOrder.id,
+      `${workOrder.unit_label} - ${workOrder.vendor_name || 'Unassigned'}`,
+      workOrder.status,
+      { costAmount: Number(workOrder.cost_amount || 0) },
+    )),
+    vendorBills: vendorBills.map((bill) => option(
+      bill.id,
+      `${bill.invoice_number} - ${bill.vendor_name}`,
+      `${bill.status}; balance KES ${Math.max(Number(bill.amount) - Number(bill.paid_amount), 0).toLocaleString('en-KE')}`,
+      { balance: Math.max(Number(bill.amount) - Number(bill.paid_amount), 0) },
+    )),
+    quotes: quotes.map((quote) => option(quote.id, `${quote.vendor_name} - ${quote.unit_label}`, `KES ${Number(quote.amount).toLocaleString('en-KE')}`)),
+  }
+}

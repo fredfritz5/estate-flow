@@ -1,0 +1,174 @@
+import { Bath, BedDouble, CheckCircle2, Edit3, MapPin } from 'lucide-react'
+import { NavLink } from 'react-router-dom'
+import { apiAssetUrl } from '../../api/http'
+import type { PropertyRecord } from '../../types'
+
+export function FeaturedInventory({
+  properties,
+  selectedPropertyId,
+  onSelectProperty,
+}: {
+  properties: PropertyRecord[]
+  selectedPropertyId: string
+  onSelectProperty: (propertyId: string) => void
+}) {
+  return (
+    <div className="panel large-panel">
+      <div className="panel-heading">
+        <div>
+          <h2>Featured inventory</h2>
+          <p>Listings that need the team's attention this week.</p>
+        </div>
+        <NavLink className="text-button" to="/properties">
+          View all
+        </NavLink>
+      </div>
+
+      <div className="listing-grid">
+        {properties.map((listing) => (
+          <article
+            className={`property-card ${listing.id === selectedPropertyId ? 'selected-property' : ''}`}
+            key={listing.id}
+          >
+            <button
+              className="property-select"
+              type="button"
+              onClick={() => onSelectProperty(listing.id)}
+              aria-label={`View ${listing.title}`}
+            >
+              <img src={apiAssetUrl(listing.image)} alt={listing.title} />
+            </button>
+            <div className="property-body">
+              <span className="status-pill">{listing.status}</span>
+              <h3>{listing.title}</h3>
+              <p>
+                <MapPin size={15} />
+                {listing.location}
+              </p>
+              <div className="property-meta">
+                <span>
+                  <BedDouble size={16} />
+                  {listing.beds}
+                </span>
+                <span>
+                  <Bath size={16} />
+                  {listing.baths}
+                </span>
+                <strong>{listing.price}</strong>
+              </div>
+            </div>
+          </article>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+export function PropertyDetail({
+  canUpdateProperty,
+  selectedProperty,
+  onMarkActive,
+}: {
+  canUpdateProperty: boolean
+  selectedProperty: PropertyRecord
+  onMarkActive: () => void
+}) {
+  return (
+    <div className="panel property-detail-panel">
+      <div className="panel-heading compact">
+        <div>
+          <h2>Property record</h2>
+          <p>Selected inventory profile and quick actions.</p>
+        </div>
+      </div>
+
+      <img className="detail-photo" src={apiAssetUrl(selectedProperty.image)} alt={selectedProperty.title} />
+      <div className="detail-stack">
+        <div>
+          <span className="status-pill">{selectedProperty.status}</span>
+          <h3>{selectedProperty.title}</h3>
+          <p>{selectedProperty.notes}</p>
+        </div>
+        <PropertyFacts property={selectedProperty} />
+        <div className="record-actions">
+          <button
+            className="secondary-action"
+            type="button"
+            onClick={onMarkActive}
+            disabled={!canUpdateProperty}
+          >
+            <CheckCircle2 size={17} />
+            Mark managed
+          </button>
+          <NavLink
+            aria-disabled={!canUpdateProperty}
+            className={`secondary-action ${!canUpdateProperty ? 'is-disabled' : ''}`}
+            to="/properties"
+          >
+            <Edit3 size={17} />
+            Edit
+          </NavLink>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+export function PropertySnapshot({
+  onEdit,
+  property,
+}: {
+  onEdit?: () => void
+  property: PropertyRecord
+}) {
+  return (
+    <div className="panel property-detail-panel">
+      <div className="panel-heading compact">
+        <div>
+          <h2>Selected property</h2>
+          <p>Operational summary and linked records.</p>
+        </div>
+      </div>
+      <img className="detail-photo" src={apiAssetUrl(property.image)} alt={property.title} />
+      <div className="detail-stack">
+        <div>
+          <span className="status-pill">{property.status}</span>
+          <h3>{property.title}</h3>
+          <p>{property.notes}</p>
+        </div>
+        <PropertyFacts property={property} />
+        {onEdit ? (
+          <div className="record-actions">
+            <button className="secondary-action" onClick={onEdit} type="button">
+              <Edit3 size={17} />
+              Edit property
+            </button>
+          </div>
+        ) : null}
+      </div>
+    </div>
+  )
+}
+
+export function PropertyFacts({ property }: { property: PropertyRecord }) {
+  return (
+    <dl className="property-facts">
+      <div>
+        <dt>Category</dt>
+        <dd>{property.category}</dd>
+      </div>
+      <div>
+        <dt>Owner</dt>
+        <dd>{property.owner}</dd>
+      </div>
+      <div>
+        <dt>Units</dt>
+        <dd>{property.units}</dd>
+      </div>
+      <div>
+        <dt>Documents</dt>
+        <dd>{property.documents}</dd>
+      </div>
+    </dl>
+  )
+}
