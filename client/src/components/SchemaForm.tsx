@@ -16,7 +16,14 @@ export function SchemaForm({
   onSubmit?: (values: FormValues) => void
 }) {
   const [errors, setErrors] = useState<Record<string, string>>({})
-  const [values, setValues] = useState<Record<string, string>>(() => ({ ...initialValues }))
+  const [values, setValues] = useState<Record<string, string>>(() => Object.fromEntries(
+    config.fields.map((field) => [
+      field.name,
+      initialValues[field.name] ?? (field.defaultValue === 'today'
+        ? new Date().toISOString().slice(0, 10)
+        : field.defaultValue || ''),
+    ]),
+  ))
 
   function handleFieldChange(field: FormFieldConfig, value: string) {
     setErrors((current) => current[field.name] ? { ...current, [field.name]: '' } : current)
@@ -97,6 +104,7 @@ function FormControl({
           required={field.required}
           invalid={Boolean(error)}
           onChange={onChange}
+          readOnly={field.readOnly}
           value={value}
         />
         {error ? <small className="field-error">{error}</small> : null}
@@ -147,6 +155,7 @@ function FormControl({
         name={field.name}
         onChange={(event) => onChange(event.target.value)}
         placeholder={field.placeholder}
+        readOnly={field.readOnly}
         required={field.required}
         type={field.type}
         value={value}

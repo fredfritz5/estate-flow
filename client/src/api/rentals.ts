@@ -19,6 +19,7 @@ type UnitRecord = {
   bathrooms: number
   rentAmount: number
   salePrice: number | null
+  currency: string
   availabilityStatus: string
   currentTenant: string | null
 }
@@ -29,6 +30,7 @@ type TenantRecord = {
   email?: string
   phone?: string
   nationalIdNumber?: string
+  kraPin?: string
   emergencyContactName?: string
   emergencyContactPhone?: string
   status: string
@@ -160,6 +162,7 @@ function unitToRow(unit: UnitRecord): DataTableRow {
       bathrooms: String(unit.bathrooms),
       rentAmount: String(unit.rentAmount || ''),
       salePrice: String(unit.salePrice || ''),
+      currency: unit.currency || 'KES',
       availabilityStatus: unit.availabilityStatus,
     },
   }
@@ -177,6 +180,7 @@ function tenantToRow(tenant: TenantRecord): DataTableRow {
       email: tenant.email || '',
       phone: tenant.phone || '',
       nationalIdNumber: tenant.nationalIdNumber || '',
+      kraPin: tenant.kraPin || '',
       emergencyContactName: tenant.emergencyContactName || '',
       emergencyContactPhone: tenant.emergencyContactPhone || '',
       status: tenant.status,
@@ -264,6 +268,7 @@ function payloadFor(moduleName: RentalModule, values: FormValues) {
       bathrooms: numberValue(values, 'bathrooms'),
       rentAmount: numberValue(values, 'rentAmount'),
       salePrice: numberValue(values, 'salePrice') || null,
+      currency: stringValue(values, 'currency') || 'KES',
       availabilityStatus: stringValue(values, 'availabilityStatus') || 'Vacant',
     }
   }
@@ -274,6 +279,7 @@ function payloadFor(moduleName: RentalModule, values: FormValues) {
       email: stringValue(values, 'email'),
       phone: stringValue(values, 'phone'),
       nationalIdNumber: stringValue(values, 'nationalIdNumber'),
+      kraPin: stringValue(values, 'kraPin'),
       emergencyContactName: stringValue(values, 'emergencyContactName'),
       emergencyContactPhone: stringValue(values, 'emergencyContactPhone'),
       status: stringValue(values, 'status') || 'Prospective',

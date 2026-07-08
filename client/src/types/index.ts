@@ -117,6 +117,8 @@ export type FormFieldConfig = {
   maxFileSizeMb?: number
   prefillTarget?: string
   prefillValues?: Record<string, string>
+  defaultValue?: string
+  readOnly?: boolean
 }
 
 export type FormConfig = {

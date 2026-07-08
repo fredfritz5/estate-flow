@@ -379,6 +379,8 @@ test('shows owner portfolio counts from linked properties and units', { skip: !d
       fullName: ownerName,
       email: `portfolio.${stamp}@example.test`,
       phone: '+254700333444',
+      kraPin: `A${String(stamp).slice(-9)}B`,
+      idNumber: `ID-${stamp}`,
       bankAccountNumber: 'PORT-001',
       managementFeeType: 'Percentage',
       managementFeeValue: 10,
