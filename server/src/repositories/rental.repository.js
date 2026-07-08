@@ -76,6 +76,7 @@ function mapTenant(row) {
     email: row.email,
     phone: row.phone,
     nationalIdNumber: row.national_id_number,
+    kraPin: row.kra_pin,
     emergencyContactName: row.emergency_contact_name,
     emergencyContactPhone: row.emergency_contact_phone,
     status: row.status,
@@ -266,7 +267,8 @@ export async function listVisibleVacancies(user, filters = {}) {
       bedrooms: row.bedrooms,
       bathrooms: row.bathrooms,
       rentAmount: toNumber(row.rent_amount),
-      salePrice: row.sale_price === null ? null : toNumber(row.sale_price),
+    salePrice: row.sale_price === null ? null : toNumber(row.sale_price),
+    currency: row.currency || 'KES',
       availabilityStatus: row.availability_status,
       propertyId: row.property_id,
       property: row.property_title,
@@ -299,8 +301,8 @@ export async function findUnitOccupancy(unitId) {
 export async function createUnit(unit) {
   const [result] = await db.execute(
     `INSERT INTO units
-      (property_id, unit_type, unit_number, bedrooms, bathrooms, rent_amount, sale_price, availability_status, is_active)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      (property_id, unit_type, unit_number, bedrooms, bathrooms, rent_amount, sale_price, currency, availability_status, is_active)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       unit.propertyId,
       unit.unitType || 'Apartment',
@@ -309,6 +311,7 @@ export async function createUnit(unit) {
       unit.bathrooms || 0,
       unit.rentAmount ?? null,
       unit.salePrice ?? null,
+      unit.currency || 'KES',
       unit.availabilityStatus || 'Vacant',
       unit.isActive === false ? 0 : 1,
     ],
@@ -319,7 +322,7 @@ export async function createUnit(unit) {
 export async function updateUnit(id, unit) {
   const [result] = await db.execute(
     `UPDATE units SET property_id = ?, unit_type = ?, unit_number = ?, bedrooms = ?, bathrooms = ?,
-      rent_amount = ?, sale_price = ?, availability_status = ?
+      rent_amount = ?, sale_price = ?, currency = ?, availability_status = ?
      WHERE id = ?`,
     [
       unit.propertyId,
@@ -329,6 +332,7 @@ export async function updateUnit(id, unit) {
       unit.bathrooms || 0,
       unit.rentAmount ?? null,
       unit.salePrice ?? null,
+      unit.currency || 'KES',
       unit.availabilityStatus || 'Vacant',
       id,
     ],
@@ -373,13 +377,14 @@ export async function listTenants(filters = {}) {
 export async function createTenant(tenant) {
   const [result] = await db.execute(
     `INSERT INTO tenants
-      (full_name, email, phone, national_id_number, emergency_contact_name, emergency_contact_phone, status)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      (full_name, email, phone, national_id_number, kra_pin, emergency_contact_name, emergency_contact_phone, status)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       tenant.fullName,
       tenant.email || null,
       tenant.phone || null,
       tenant.nationalIdNumber || null,
+      tenant.kraPin || null,
       tenant.emergencyContactName || null,
       tenant.emergencyContactPhone || null,
       tenant.status || 'Prospective',
@@ -391,7 +396,7 @@ export async function createTenant(tenant) {
 
 export async function updateTenant(id, tenant) {
   const [result] = await db.execute(
-    `UPDATE tenants SET full_name = ?, email = ?, phone = ?, national_id_number = ?,
+    `UPDATE tenants SET full_name = ?, email = ?, phone = ?, national_id_number = ?, kra_pin = ?,
       emergency_contact_name = ?, emergency_contact_phone = ?, status = ?
      WHERE id = ?`,
     [
@@ -399,6 +404,7 @@ export async function updateTenant(id, tenant) {
       tenant.email || null,
       tenant.phone || null,
       tenant.nationalIdNumber || null,
+      tenant.kraPin || null,
       tenant.emergencyContactName || null,
       tenant.emergencyContactPhone || null,
       tenant.status || 'Prospective',
@@ -800,7 +806,7 @@ export async function recordPayment(payment, recordedByUserId) {
         payment.referenceNumber || null,
         payment.status || 'Completed',
         recordedByUserId || null,
-        payment.paidAt || new Date(),
+        new Date(),
       ],
     )
     let invoice = null

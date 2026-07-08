@@ -230,6 +230,7 @@ export async function listVendors() {
     serviceCategory: row.service_category,
     phone: row.phone,
     email: row.email,
+    kraPin: row.kra_pin,
     performanceRating: row.performance_rating,
     isActive: Boolean(row.is_active),
   }))
@@ -237,9 +238,9 @@ export async function listVendors() {
 
 export async function createVendor(payload) {
   const [result] = await db.execute(
-    `INSERT INTO vendors (name, service_category, phone, email, performance_rating, is_active)
-     VALUES (?, ?, ?, ?, ?, ?)`,
-    [payload.name, payload.serviceCategory, nullable(payload.phone), nullable(payload.email), payload.performanceRating || null, payload.isActive === false ? 0 : 1],
+    `INSERT INTO vendors (name, service_category, phone, email, kra_pin, performance_rating, is_active)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    [payload.name, payload.serviceCategory, nullable(payload.phone), nullable(payload.email), nullable(payload.kraPin), payload.performanceRating || null, payload.isActive === false ? 0 : 1],
   )
   return (await listVendors()).find((vendor) => vendor.id === result.insertId)
 }

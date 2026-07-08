@@ -10,6 +10,7 @@ type SearchableSelectProps = {
   invalid?: boolean
   value?: string
   onChange?: (value: string) => void
+  readOnly?: boolean
 }
 
 function optionParts(option: string) {
@@ -28,6 +29,7 @@ export function SearchableSelect({
   invalid,
   value,
   onChange,
+  readOnly,
 }: SearchableSelectProps) {
   const listId = useId()
   const containerRef = useRef<HTMLDivElement>(null)
@@ -85,7 +87,9 @@ export function SearchableSelect({
           aria-haspopup="listbox"
           aria-label={label}
           autoComplete="off"
+          readOnly={readOnly}
           onClick={() => {
+            if (readOnly) return
             if (!isOpen) {
               setQuery('')
               setActiveIndex(-1)
@@ -93,6 +97,7 @@ export function SearchableSelect({
             }
           }}
           onChange={(event) => {
+            if (readOnly) return
             setQuery(event.target.value)
             setSelected('')
             setActiveIndex(-1)
@@ -104,6 +109,7 @@ export function SearchableSelect({
             }, 0)
           }}
           onFocus={() => {
+            if (readOnly) return
             setQuery('')
             setActiveIndex(-1)
             setIsOpen(true)

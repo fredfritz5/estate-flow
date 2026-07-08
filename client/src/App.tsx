@@ -257,7 +257,7 @@ function EstateFlowApp() {
           <Route path="/sales" element={<ProtectedRoute permission="sales:read" user={user}><SalesPage /></ProtectedRoute>} />
           <Route path="/rent" element={<ProtectedRoute permission="rent:read" user={user}><InvoicesPage /></ProtectedRoute>} />
           <Route path="/invoices" element={<ProtectedRoute permission="rent:read" user={user}><InvoicesPage /></ProtectedRoute>} />
-          <Route path="/payments" element={<ProtectedRoute permission="payment:read" user={user}><PaymentsPage /></ProtectedRoute>} />
+          <Route path="/payments" element={<ProtectedRoute permission="payment:read" user={user}><PaymentsPage currentUserName={user.name} /></ProtectedRoute>} />
           <Route path="/accounting" element={<ProtectedRoute permission="accounting:read" user={user}><AccountingPage /></ProtectedRoute>} />
           <Route path="/maintenance" element={<ProtectedRoute permission="maintenance:read" user={user}><MaintenancePage /></ProtectedRoute>} />
           <Route path="/documents" element={<ProtectedRoute permission="document:read" user={user}><DocumentsPage /></ProtectedRoute>} />

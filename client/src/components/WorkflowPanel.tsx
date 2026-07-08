@@ -103,7 +103,8 @@ const maintenanceForms: Record<MaintenanceAction, FormConfig> = {
     title: 'Add maintenance vendor', description: 'Register a service provider for quotations and assignments.', submitLabel: 'Save vendor',
     fields: [
       { name: 'name', label: 'Vendor name', type: 'text', required: true },
-      { name: 'serviceCategory', label: 'Service category', type: 'text', required: true },
+      { name: 'serviceCategory', label: 'Service category', type: 'select', required: true, options: ['Plumbing', 'Electrical', 'Appliance repair', 'Structural', 'Security', 'Cleaning', 'Landscaping', 'Painting', 'Pest control', 'General maintenance'] },
+      { name: 'kraPin', label: 'KRA PIN (optional)', type: 'text', placeholder: 'A123456789B' },
       { name: 'phone', label: 'Phone', type: 'tel' }, { name: 'email', label: 'Email', type: 'email' },
       { name: 'performanceRating', label: 'Rating', type: 'number', min: 0, max: 5 },
     ],

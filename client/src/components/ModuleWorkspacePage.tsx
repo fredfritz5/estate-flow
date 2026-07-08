@@ -104,7 +104,7 @@ function uploadLinkedFiles(moduleName: string, values: FormValues, row: DataTabl
   })
 }
 
-export function ModuleWorkspacePage({ page }: { page: ModulePageConfig }) {
+export function ModuleWorkspacePage({ page, currentUserName }: { page: ModulePageConfig; currentUserName?: string }) {
   const Icon = page.icon
   const [isFormOpen, setIsFormOpen] = useState(false)
   const [editingRow, setEditingRow] = useState<DataTableRow | null>(null)
@@ -119,17 +119,30 @@ export function ModuleWorkspacePage({ page }: { page: ModulePageConfig }) {
   const isRentalModule = rentalModules.has(moduleName as RentalModule)
   const isOwnersModule = moduleName === 'owners'
   const isRealModule = realModules.has(moduleName as RealModule)
+  const baseFormConfig = formWithLookups(page.form, lookups)
+  const authenticatedFormConfig = moduleName === 'payments' && currentUserName
+    ? {
+        ...baseFormConfig,
+        fields: baseFormConfig.fields.map((field) => field.name === 'recordedByUserId'
+          ? { ...field, defaultValue: currentUserName, options: [currentUserName] }
+          : field),
+      }
+    : baseFormConfig
   const formConfig = editingRow
     ? {
-        ...formWithLookups(page.form, lookups),
+        ...authenticatedFormConfig,
         title: `Edit ${editingRow.primary}`,
         description: `Update this ${page.eyebrow.toLowerCase()} record.`,
         submitLabel: 'Save changes',
       }
-    : formWithLookups(page.form, lookups)
+    : authenticatedFormConfig
   const initialValues = editingRow ? valuesForRow(page, editingRow) : {}
+  const paymentBaseConfig = formWithLookups(moduleFormConfigs.payments, lookups)
   const paymentConfig = {
-    ...formWithLookups(moduleFormConfigs.payments, lookups),
+    ...paymentBaseConfig,
+    fields: paymentBaseConfig.fields.map((field) => field.name === 'recordedByUserId' && currentUserName
+      ? { ...field, defaultValue: currentUserName, options: [currentUserName] }
+      : field),
     title: payingInvoice ? `Pay ${payingInvoice.primary}` : 'Record payment',
     description: 'Record a full or partial payment against this invoice.',
     submitLabel: 'Save payment',
