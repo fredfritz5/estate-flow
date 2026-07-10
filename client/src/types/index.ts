@@ -6,6 +6,9 @@ export type User = {
   email: string
   role: string
   status: string
+  organizationId: number | null
+  organizationName: string | null
+  isPlatformAdmin: boolean
   permissions: string[]
 }
 
@@ -35,6 +38,7 @@ export type NavItem = {
   path: string
   icon: LucideIcon
   permission: string
+  description?: string
 }
 
 export type ModulePageConfig = {
@@ -44,8 +48,6 @@ export type ModulePageConfig = {
   title: string
   summary: string
   icon: LucideIcon
-  stats: [string, string, string][]
-  rows: DataTableRow[]
   form: FormConfig
 }
 

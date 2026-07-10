@@ -23,13 +23,15 @@ export function Sidebar({
     />
     <aside className={`sidebar ${isOpen ? 'is-open' : ''} ${isCollapsed ? 'is-collapsed' : ''}`} aria-label="Primary navigation">
       <div className="brand">
-        <div className="brand-mark">
-          <Home size={20} />
-        </div>
-        <div className="brand-copy">
-          <strong>EstateFlow</strong>
-          <span>Property ops</span>
-        </div>
+        <NavLink className="brand-link" to="/" onClick={onClose} title="Go to workspace">
+          <div className="brand-mark">
+            <Home size={20} />
+          </div>
+          <div className="brand-copy">
+            <strong>EstateFlow</strong>
+            <span>Property ops</span>
+          </div>
+        </NavLink>
         {isOpen ? (
           <button aria-label="Close menu" className="icon-button sidebar-close" onClick={onClose} title="Close menu" type="button">
             <X size={19} />

@@ -1,4 +1,7 @@
 export { LoginPage } from './LoginPage'
+export { SignupPage } from './SignupPage'
+export { PlatformLoginPage } from './PlatformLoginPage'
+export { WelcomePage } from './WelcomePage'
 export { ProtectedRoute } from './ProtectedRoute'
-export { filterByPermission, hasPermission } from './permissions'
+export { filterByPermission, hasAnyPermission, hasPermission } from './permissions'
 export { useAuthSession } from './useAuthSession'

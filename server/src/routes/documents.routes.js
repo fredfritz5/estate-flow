@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto'
 import path from 'node:path'
 import { Router } from 'express'
 import multer from 'multer'
-import { requireAuth, requirePermission } from '../middleware/auth.js'
+import { requireAuth, requirePermission, resolveOrgScope } from '../middleware/auth.js'
 import { validateBody } from '../middleware/validate.js'
 import { permissions } from '../security/permissions.js'
 import { createDocument, deleteDocument, findDocumentById, listDocuments } from '../repositories/document.repository.js'
@@ -85,12 +85,12 @@ export const documentsRouter = Router()
 documentsRouter.use(requireAuth)
 
 documentsRouter.get('/', requirePermission(permissions.DOCUMENT_READ), async (req, res) => {
-  const documents = await listDocuments(req.query)
+  const documents = await listDocuments(resolveOrgScope(req), req.query)
   res.json({ data: documents, total: documents.length })
 })
 
 documentsRouter.get('/:id/download', requirePermission(permissions.DOCUMENT_READ), async (req, res) => {
-  const document = await findDocumentById(req.params.id)
+  const document = await findDocumentById(resolveOrgScope(req), req.params.id)
   if (!document) return res.status(404).json({ message: 'Document not found.' })
   const filePath = path.resolve(process.cwd(), document.storagePath)
   if (!filePath.startsWith(documentUploadRoot)) return res.status(400).json({ message: 'Document storage path is invalid.' })
@@ -108,7 +108,7 @@ documentsRouter.post('/', requirePermission(permissions.DOCUMENT_WRITE), validat
     return res.status(400).json({ message: 'Unsupported document entity type.' })
   }
   if (!entityId) return res.status(400).json({ message: 'Document entity id is required.' })
-  const document = await createDocument({
+  const document = await createDocument(resolveOrgScope(req), {
     entityType,
     entityId,
     fileName: fileName || `${entityType}-${entityId}`,
@@ -137,7 +137,7 @@ documentsRouter.post('/upload', requirePermission(permissions.DOCUMENT_WRITE), u
   for (const file of req.files) {
     const relativePath = path.relative(process.cwd(), file.path).replace(/\\/g, '/')
     const publicUrl = `/${relativePath}`
-    documents.push(await createDocument({
+    documents.push(await createDocument(resolveOrgScope(req), {
       entityType,
       entityId,
       fileName: file.originalname,
@@ -152,8 +152,8 @@ documentsRouter.post('/upload', requirePermission(permissions.DOCUMENT_WRITE), u
   res.status(201).json({ data: documents, total: documents.length })
 })
 
-documentsRouter.delete('/:id', requirePermission(permissions.DOCUMENT_WRITE), async (req, res) => {
-  const storagePath = await deleteDocument(req.params.id)
+documentsRouter.delete('/:id', requirePermission(permissions.DATA_DELETE), async (req, res) => {
+  const storagePath = await deleteDocument(resolveOrgScope(req), req.params.id)
   if (!storagePath) return res.status(404).json({ message: 'Document not found.' })
 
   try {

@@ -76,6 +76,11 @@ export const settingsApi = {
   listIntegrations: () => apiClient.get<{ data: IntegrationSetting[]; total: number }>('/settings/integrations'),
   saveIntegration: (payload: Partial<IntegrationSetting> & { providerKey: string; providerName: string }) =>
     apiClient.post<IntegrationSetting>('/settings/integrations', payload),
+  sendTestSms: (phoneNumber: string) =>
+    apiClient.post<{ status: string; providerReference?: string; error?: string }>(
+      '/settings/integrations/africastalking/test',
+      { phoneNumber },
+    ),
 }
 
 export const usersApi = {

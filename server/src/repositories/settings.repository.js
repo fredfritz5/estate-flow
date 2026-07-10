@@ -1,6 +1,7 @@
 import bcrypt from 'bcryptjs'
 import { randomUUID } from 'node:crypto'
 import { db } from '../config/database.js'
+import { sendSms } from '../integrations/africastalking.client.js'
 import { getPermissionsForRole } from '../security/permissions.js'
 
 function parseJson(value) {
@@ -76,14 +77,18 @@ function mapUser(row) {
   }
 }
 
-export async function getSettingsOverview() {
-  const [settings] = await db.query('SELECT * FROM system_settings ORDER BY setting_group, setting_key')
-  const [templates] = await db.query('SELECT * FROM notification_templates ORDER BY template_key')
-  const [integrations] = await db.query('SELECT * FROM integration_settings ORDER BY category, provider_name')
-  const [roles] = await db.query('SELECT * FROM roles ORDER BY name')
-  const [users] = await db.query(
+export async function getSettingsOverview(organizationId) {
+  const where = organizationId != null ? 'WHERE organization_id = ?' : ''
+  const params = organizationId != null ? [organizationId] : []
+  const userWhere = organizationId != null ? 'WHERE organization_id = ?' : ''
+  const [settings] = await db.execute(`SELECT * FROM system_settings ${where} ORDER BY setting_group, setting_key`, params)
+  const [templates] = await db.execute(`SELECT * FROM notification_templates ${where} ORDER BY template_key`, params)
+  const [integrations] = await db.execute(`SELECT * FROM integration_settings ${where} ORDER BY category, provider_name`, params)
+  const [roles] = await db.execute(`SELECT * FROM roles ${where} ORDER BY name`, params)
+  const [users] = await db.execute(
     `SELECT id, full_name, email, phone, role_name, status, is_active, last_login_at, created_at
-     FROM users ORDER BY full_name`,
+     FROM users ${userWhere} ORDER BY full_name`,
+    params,
   )
 
   return {
@@ -95,24 +100,23 @@ export async function getSettingsOverview() {
   }
 }
 
-export async function listSystemSettings(group) {
-  const params = []
-  const where = group ? 'WHERE setting_group = ?' : ''
-  if (group) params.push(group)
+export async function listSystemSettings(organizationId, group) {
+  const where = [organizationId != null ? 'organization_id = ?' : null, group ? 'setting_group = ?' : null].filter(Boolean)
+  const params = [...(organizationId != null ? [organizationId] : []), ...(group ? [group] : [])]
   const [rows] = await db.execute(
-    `SELECT * FROM system_settings ${where} ORDER BY setting_group, setting_key`,
+    `SELECT * FROM system_settings ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY setting_group, setting_key`,
     params,
   )
   return rows.map(mapSetting)
 }
 
-export async function upsertSystemSettings(settings, userId) {
+export async function upsertSystemSettings(organizationId, settings, userId) {
   const saved = []
   for (const setting of settings) {
     await db.execute(
       `INSERT INTO system_settings
-        (setting_key, setting_group, setting_value, value_type, is_sensitive, updated_by_user_id)
-       VALUES (?, ?, ?, ?, ?, ?)
+        (organization_id, setting_key, setting_group, setting_value, value_type, is_sensitive, updated_by_user_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?)
        ON DUPLICATE KEY UPDATE
         setting_group = VALUES(setting_group),
         setting_value = VALUES(setting_value),
@@ -120,6 +124,7 @@ export async function upsertSystemSettings(settings, userId) {
         is_sensitive = VALUES(is_sensitive),
         updated_by_user_id = VALUES(updated_by_user_id)`,
       [
+        organizationId,
         setting.key,
         setting.group,
         stringifyJson(setting.value),
@@ -130,19 +135,21 @@ export async function upsertSystemSettings(settings, userId) {
     )
     saved.push(setting.key)
   }
-  return listSystemSettings()
+  return listSystemSettings(organizationId)
 }
 
-export async function listNotificationTemplates() {
-  const [rows] = await db.query('SELECT * FROM notification_templates ORDER BY template_key')
+export async function listNotificationTemplates(organizationId) {
+  const where = organizationId != null ? 'WHERE organization_id = ?' : ''
+  const params = organizationId != null ? [organizationId] : []
+  const [rows] = await db.execute(`SELECT * FROM notification_templates ${where} ORDER BY template_key`, params)
   return rows.map(mapTemplate)
 }
 
-export async function upsertNotificationTemplate(template, userId) {
+export async function upsertNotificationTemplate(organizationId, template, userId) {
   const [result] = await db.execute(
     `INSERT INTO notification_templates
-      (template_key, channel, subject, body, is_active, updated_by_user_id)
-     VALUES (?, ?, ?, ?, ?, ?)
+      (organization_id, template_key, channel, subject, body, is_active, updated_by_user_id)
+     VALUES (?, ?, ?, ?, ?, ?, ?)
      ON DUPLICATE KEY UPDATE
       channel = VALUES(channel),
       subject = VALUES(subject),
@@ -150,6 +157,7 @@ export async function upsertNotificationTemplate(template, userId) {
       is_active = VALUES(is_active),
       updated_by_user_id = VALUES(updated_by_user_id)`,
     [
+      organizationId,
       template.templateKey,
       template.channel,
       template.subject || null,
@@ -159,20 +167,22 @@ export async function upsertNotificationTemplate(template, userId) {
     ],
   )
   if (result.insertId) return { id: result.insertId, ...template }
-  const templates = await listNotificationTemplates()
+  const templates = await listNotificationTemplates(organizationId)
   return templates.find((candidate) => candidate.templateKey === template.templateKey)
 }
 
-export async function listIntegrations() {
-  const [rows] = await db.query('SELECT * FROM integration_settings ORDER BY category, provider_name')
+export async function listIntegrations(organizationId) {
+  const where = organizationId != null ? 'WHERE organization_id = ?' : ''
+  const params = organizationId != null ? [organizationId] : []
+  const [rows] = await db.execute(`SELECT * FROM integration_settings ${where} ORDER BY category, provider_name`, params)
   return rows.map(mapIntegration)
 }
 
-export async function upsertIntegration(integration, userId) {
+export async function upsertIntegration(organizationId, integration, userId) {
   const [result] = await db.execute(
     `INSERT INTO integration_settings
-      (provider_key, provider_name, category, status, config_values, is_enabled, updated_by_user_id)
-     VALUES (?, ?, ?, ?, ?, ?, ?)
+      (organization_id, provider_key, provider_name, category, status, config_values, is_enabled, updated_by_user_id)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)
      ON DUPLICATE KEY UPDATE
       provider_name = VALUES(provider_name),
       category = VALUES(category),
@@ -181,6 +191,7 @@ export async function upsertIntegration(integration, userId) {
       is_enabled = VALUES(is_enabled),
       updated_by_user_id = VALUES(updated_by_user_id)`,
     [
+      organizationId,
       integration.providerKey,
       integration.providerName,
       integration.category || 'Other',
@@ -191,33 +202,71 @@ export async function upsertIntegration(integration, userId) {
     ],
   )
   if (result.insertId) return { id: result.insertId, ...integration }
-  const integrations = await listIntegrations()
+  const integrations = await listIntegrations(organizationId)
   return integrations.find((candidate) => candidate.providerKey === integration.providerKey)
 }
 
-export async function listRoles() {
-  const [rows] = await db.query('SELECT * FROM roles ORDER BY name')
+// Sends a real SMS using whatever Africa's Talking credentials are currently SAVED for
+// this organization (not whatever's typed but unsaved in the form) - "Save" then "Test
+// connection" is the conventional flow, and it means the result reflects what the daily
+// reminder cron will actually use. On a real send, flips status to Connected/Error so
+// that badge stops being cosmetic and starts meaning something.
+export async function sendTestSms(organizationId, phoneNumber) {
+  const integrations = await listIntegrations(organizationId)
+  const integration = integrations.find((candidate) => candidate.providerKey === 'africastalking')
+  if (!integration) {
+    return { status: 'Failed', error: 'Africa\'s Talking has not been set up yet. Save your credentials first.' }
+  }
+
+  const { username, apiKey, senderId } = integration.configValues || {}
+  if (!username || !apiKey) {
+    return { status: 'Failed', error: 'Username and API key are required. Save your credentials first.' }
+  }
+
+  const result = await sendSms(
+    { username, apiKey, senderId },
+    phoneNumber,
+    'This is a test message from EstateFlow confirming your Africa\'s Talking connection is working.',
+  )
+
+  if (organizationId != null) {
+    await db.execute(
+      `UPDATE integration_settings SET status = ? WHERE organization_id = ? AND provider_key = 'africastalking'`,
+      [result.status === 'Sent' ? 'Connected' : 'Error', organizationId],
+    )
+  }
+
+  return result
+}
+
+export async function listRoles(organizationId) {
+  const where = organizationId != null ? 'WHERE organization_id = ?' : ''
+  const params = organizationId != null ? [organizationId] : []
+  const [rows] = await db.execute(`SELECT * FROM roles ${where} ORDER BY name`, params)
   return rows.map(mapRole)
 }
 
-export async function listUsers() {
-  const [rows] = await db.query(
+export async function listUsers(organizationId) {
+  const where = organizationId != null ? 'WHERE organization_id = ?' : ''
+  const params = organizationId != null ? [organizationId] : []
+  const [rows] = await db.execute(
     `SELECT id, full_name, email, phone, role_name, status, is_active, last_login_at, created_at
-     FROM users ORDER BY full_name`,
+     FROM users ${where} ORDER BY full_name`,
+    params,
   )
   return rows.map(mapUser)
 }
 
-export async function createUser(payload) {
-  const password = payload.temporaryPassword || 'Password123!'
-  const passwordHash = await bcrypt.hash(password, 12)
+export async function createUser(organizationId, payload) {
+  const passwordHash = await bcrypt.hash(payload.temporaryPassword, 12)
   const id = payload.id || `usr_${randomUUID()}`
   await db.execute(
     `INSERT INTO users
-      (id, full_name, email, phone, password_hash, role_name, status, is_active)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      (id, organization_id, is_platform_admin, full_name, email, phone, password_hash, role_name, status, is_active)
+     VALUES (?, ?, 0, ?, ?, ?, ?, ?, ?, ?)`,
     [
       id,
+      organizationId,
       payload.fullName,
       payload.email.toLowerCase(),
       payload.phone || null,
@@ -227,18 +276,22 @@ export async function createUser(payload) {
       payload.isActive === false ? 0 : 1,
     ],
   )
-  const users = await listUsers()
+  const users = await listUsers(organizationId)
   return users.find((user) => user.id === id)
 }
 
-export async function listAuditLogs({ limit = 100 } = {}) {
+export async function listAuditLogs(organizationId, { limit = 100 } = {}) {
   const safeLimit = Math.min(Math.max(Number(limit) || 100, 1), 500)
-  const [rows] = await db.query(
+  const where = organizationId != null ? 'WHERE al.organization_id = ?' : ''
+  const params = organizationId != null ? [organizationId] : []
+  const [rows] = await db.execute(
     `SELECT al.*, u.full_name AS user_name
      FROM audit_logs al
      LEFT JOIN users u ON u.id = al.user_id
+     ${where}
      ORDER BY al.created_at DESC, al.id DESC
      LIMIT ${safeLimit}`,
+    params,
   )
   return rows.map((row) => ({
     id: row.id,

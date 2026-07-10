@@ -8,12 +8,16 @@ export function toSafeUser(user) {
     email: user.email,
     role: user.role,
     status: user.status,
+    organizationId: user.organizationId,
+    organizationName: user.organizationName,
+    isPlatformAdmin: user.isPlatformAdmin,
     permissions: getPermissionsForRole(user.role),
   }
 }
 
 export const demoCredentials = {
   password: 'Password123!',
+  organizationSlug: 'razzo-africa',
   emails: [
     'admin@estateflow.test', 'manager@estateflow.test', 'accountant@estateflow.test',
     'sales@estateflow.test', 'maintenance@estateflow.test', 'owner@estateflow.test',

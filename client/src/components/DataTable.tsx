@@ -27,7 +27,7 @@ export function DataTable({
   onView,
 }: {
   rows: DataTableRow[]
-  onDelete: (row: DataTableRow) => void
+  onDelete?: (row: DataTableRow) => void
   onEdit: (row: DataTableRow) => void
   onPay?: (row: DataTableRow) => void
   onPrint?: (row: DataTableRow) => void
@@ -171,15 +171,17 @@ export function DataTable({
                         <Printer size={16} />
                       </button>
                     ) : null}
-                    <button
-                      aria-label={`Delete ${row.primary}`}
-                      className="table-action danger-action"
-                      onClick={() => onDelete(row)}
-                      title="Delete"
-                      type="button"
-                    >
-                      <Trash2 size={16} />
-                    </button>
+                    {onDelete ? (
+                      <button
+                        aria-label={`Delete ${row.primary}`}
+                        className="table-action danger-action"
+                        onClick={() => onDelete(row)}
+                        title="Delete"
+                        type="button"
+                      >
+                        <Trash2 size={16} />
+                      </button>
+                    ) : null}
                   </div>
                 </td>
               </tr>

@@ -14,6 +14,7 @@ import { documentsRouter } from './routes/documents.routes.js'
 import { lookupsRouter } from './routes/lookups.routes.js'
 import { accountingRouter, maintenanceRouter, reportsRouter, salesRouter } from './routes/modules.routes.js'
 import { ownersRouter } from './routes/owners.routes.js'
+import { platformRouter } from './routes/platform.routes.js'
 import { rbacRouter } from './routes/rbac.routes.js'
 import { propertiesRouter } from './routes/properties.routes.js'
 import { rentalRouter } from './routes/rental.routes.js'
@@ -77,6 +78,7 @@ export function createApp() {
   app.use('/api/v1/lookups', lookupsRouter)
   app.use('/api/v1/rbac', rbacRouter)
   app.use('/api/v1/owners', ownersRouter)
+  app.use('/api/v1/platform', platformRouter)
   app.use('/api/v1/properties', propertiesRouter)
   app.use('/api/v1/sales', salesRouter)
   app.use('/api/v1/accounting', accountingRouter)

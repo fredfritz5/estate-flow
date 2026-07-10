@@ -1,11 +1,10 @@
 import { useEffect, useState } from 'react'
 import { Building2, Plus } from 'lucide-react'
 import { toast } from 'sonner'
+import { ConfirmModal } from '../../components/ConfirmModal'
 import { FormModal } from '../../components/FormModal'
 import { PageHeader } from '../../components/PageHeader'
-import { MetricGrid } from '../dashboard/MetricGrid'
 import { FeaturedInventory, PropertySnapshot } from './PropertyPanels'
-import { pipeline } from '../../config/moduleCatalog'
 import { propertyFormConfig } from './properties.config'
 import { formWithLookups, lookupsApi } from '../../api'
 import type { LookupCatalog } from '../../api/lookups'
@@ -13,23 +12,28 @@ import type { PropertyRecord } from '../../types'
 import type { FormValues } from '../../types'
 
 type PropertiesPageProps = {
+  canDeleteProperty: boolean
   properties: PropertyRecord[]
-  selectedProperty: PropertyRecord
+  selectedProperty: PropertyRecord | undefined
+  onDeleteProperty: (propertyId: string) => void
   onSelectProperty: (propertyId: string) => void
   onSaveProperty: (values: FormValues, propertyId?: string) => void
 }
 
 export function PropertiesPage({
+  canDeleteProperty,
   properties,
   selectedProperty,
+  onDeleteProperty,
   onSelectProperty,
   onSaveProperty,
 }: PropertiesPageProps) {
   const [isFormOpen, setIsFormOpen] = useState(false)
   const [isEditing, setIsEditing] = useState(false)
+  const [isConfirmingDelete, setIsConfirmingDelete] = useState(false)
   const [lookups, setLookups] = useState<LookupCatalog | null>(null)
   const formConfig = formWithLookups(propertyFormConfig, lookups)
-  const initialValues: Record<string, string> = isEditing
+  const initialValues: Record<string, string> = isEditing && selectedProperty
     ? {
         name: selectedProperty.title,
         category: selectedProperty.category,
@@ -76,39 +80,14 @@ export function PropertiesPage({
         }
       />
 
-      <MetricGrid />
-
-      <section className="property-management-grid">
-        <div className="panel">
-          <div className="panel-heading compact">
-            <div>
-              <h2>Leasing pipeline</h2>
-              <p>Inquiry conversion by stage.</p>
-            </div>
-          </div>
-          <div className="pipeline-list">
-            {pipeline.map(([label, count, width]) => (
-              <div className="pipeline-row" key={label}>
-                <div>
-                  <span>{label}</span>
-                  <strong>{count}</strong>
-                </div>
-                <div className="progress-track">
-                  <span style={{ width }} />
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      </section>
-
       <section className="content-grid page-section">
         <FeaturedInventory
           properties={properties}
-          selectedPropertyId={selectedProperty.id}
+          selectedPropertyId={selectedProperty?.id || ''}
           onSelectProperty={onSelectProperty}
         />
         <PropertySnapshot
+          onDelete={canDeleteProperty && selectedProperty ? () => setIsConfirmingDelete(true) : undefined}
           onEdit={() => {
             setIsEditing(true)
             setIsFormOpen(true)
@@ -118,14 +97,25 @@ export function PropertiesPage({
       </section>
 
       <FormModal
-        config={isEditing ? { ...formConfig, title: `Edit ${selectedProperty.title}`, submitLabel: 'Save changes' } : formConfig}
+        config={isEditing && selectedProperty ? { ...formConfig, title: `Edit ${selectedProperty.title}`, submitLabel: 'Save changes' } : formConfig}
         initialValues={initialValues}
         isOpen={isFormOpen}
         onClose={() => {
           setIsFormOpen(false)
           setIsEditing(false)
         }}
-        onSubmit={(values) => onSaveProperty(values, isEditing ? selectedProperty.id : undefined)}
+        onSubmit={(values) => onSaveProperty(values, isEditing ? selectedProperty?.id : undefined)}
+      />
+
+      <ConfirmModal
+        isOpen={isConfirmingDelete}
+        itemName={selectedProperty?.title || ''}
+        warning={selectedProperty?.units ? `This property still has ${selectedProperty.units} unit${selectedProperty.units === 1 ? '' : 's'} on record. Deleting it will also delete those units if none of them have a lease on file.` : undefined}
+        onCancel={() => setIsConfirmingDelete(false)}
+        onConfirm={() => {
+          if (selectedProperty) onDeleteProperty(selectedProperty.id)
+          setIsConfirmingDelete(false)
+        }}
       />
     </>
   )

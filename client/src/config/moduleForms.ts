@@ -37,6 +37,7 @@ export const moduleFormConfigs = {
     submitLabel: 'Save unit',
     fields: [
       { name: 'propertyId', label: 'Parent property', type: 'searchable-select', required: true, options: properties },
+      { name: 'listingType', label: 'Listing type', type: 'select', required: true, options: ['ForRent', 'ForSale'], helpText: 'Whether this unit is leased to tenants or sold to buyers.' },
       { name: 'unitType', label: 'Unit type', type: 'select', required: true, options: ['Apartment', 'Office', 'Shop'] },
       { name: 'unitNumber', label: 'Unit number', type: 'text', required: true, placeholder: 'RH-A14' },
       { name: 'floorLevel', label: 'Floor level', type: 'number' },
@@ -131,6 +132,7 @@ export const moduleFormConfigs = {
     submitLabel: 'Save invoice',
     fields: [
       { name: 'leaseId', label: 'Lease', type: 'searchable-select', required: true, options: leases },
+      { name: 'chargeType', label: 'Charge type', type: 'select', required: true, options: ['Rent', 'Water', 'Garbage', 'Security', 'Other'] },
       { name: 'periodStart', label: 'Period start', type: 'date', required: true },
       { name: 'periodEnd', label: 'Period end', type: 'date', required: true },
       { name: 'amountDue', label: 'Amount due', type: 'number', required: true },

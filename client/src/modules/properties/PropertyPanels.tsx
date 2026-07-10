@@ -1,4 +1,4 @@
-import { Bath, BedDouble, CheckCircle2, Edit3, MapPin } from 'lucide-react'
+import { Bath, BedDouble, CheckCircle2, Edit3, LayoutGrid, MapPin, Trash2 } from 'lucide-react'
 import { NavLink } from 'react-router-dom'
 import { apiAssetUrl } from '../../api/http'
 import type { PropertyRecord } from '../../types'
@@ -23,6 +23,10 @@ export function FeaturedInventory({
           View all
         </NavLink>
       </div>
+
+      {!properties.length ? (
+        <p className="api-status">No properties yet. Add your first property to get started.</p>
+      ) : null}
 
       <div className="listing-grid">
         {properties.map((listing) => (
@@ -56,6 +60,10 @@ export function FeaturedInventory({
                 </span>
                 <strong>{listing.price}</strong>
               </div>
+              <NavLink className="text-button property-units-link" to={`/properties/${listing.id}/units`}>
+                <LayoutGrid size={15} />
+                View units
+              </NavLink>
             </div>
           </article>
         ))}
@@ -70,9 +78,23 @@ export function PropertyDetail({
   onMarkActive,
 }: {
   canUpdateProperty: boolean
-  selectedProperty: PropertyRecord
+  selectedProperty: PropertyRecord | undefined
   onMarkActive: () => void
 }) {
+  if (!selectedProperty) {
+    return (
+      <div className="panel property-detail-panel">
+        <div className="panel-heading compact">
+          <div>
+            <h2>Property record</h2>
+            <p>Selected inventory profile and quick actions.</p>
+          </div>
+        </div>
+        <p className="api-status">No property selected yet.</p>
+      </div>
+    )
+  }
+
   return (
     <div className="panel property-detail-panel">
       <div className="panel-heading compact">
@@ -115,12 +137,28 @@ export function PropertyDetail({
 }
 
 export function PropertySnapshot({
+  onDelete,
   onEdit,
   property,
 }: {
+  onDelete?: () => void
   onEdit?: () => void
-  property: PropertyRecord
+  property: PropertyRecord | undefined
 }) {
+  if (!property) {
+    return (
+      <div className="panel property-detail-panel">
+        <div className="panel-heading compact">
+          <div>
+            <h2>Selected property</h2>
+            <p>Operational summary and linked records.</p>
+          </div>
+        </div>
+        <p className="api-status">No property selected yet.</p>
+      </div>
+    )
+  }
+
   return (
     <div className="panel property-detail-panel">
       <div className="panel-heading compact">
@@ -137,12 +175,20 @@ export function PropertySnapshot({
           <p>{property.notes}</p>
         </div>
         <PropertyFacts property={property} />
-        {onEdit ? (
+        {onEdit || onDelete ? (
           <div className="record-actions">
-            <button className="secondary-action" onClick={onEdit} type="button">
-              <Edit3 size={17} />
-              Edit property
-            </button>
+            {onEdit ? (
+              <button className="secondary-action" onClick={onEdit} type="button">
+                <Edit3 size={17} />
+                Edit property
+              </button>
+            ) : null}
+            {onDelete ? (
+              <button className="secondary-action danger-action" onClick={onDelete} type="button">
+                <Trash2 size={17} />
+                Delete property
+              </button>
+            ) : null}
           </div>
         ) : null}
       </div>

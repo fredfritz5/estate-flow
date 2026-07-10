@@ -49,5 +49,9 @@
     "typescript-eslint": "^8.59.2",
     "vite": "^8.0.12",
     "vitest": "^4.1.9"
-  }
+  },
+  "description": "React and TypeScript frontend for the Real Estate Management System. The source layout follows Section 4.2 of the technical documentation: shared infrastructure is centralized and business behavior is grouped by feature module.",
+  "main": "eslint.config.js",
+  "author": "",
+  "license": "ISC"
 }

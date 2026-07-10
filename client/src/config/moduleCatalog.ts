@@ -3,7 +3,6 @@ import {
   Building2,
   CircleDollarSign,
   CreditCard,
-  FileText,
   FolderArchive,
   Home,
   Landmark,
@@ -11,130 +10,24 @@ import {
   Settings,
   ShieldCheck,
   Users,
-  WalletCards,
   Wrench,
 } from 'lucide-react'
-import type { ModulePageConfig, NavItem, PropertyRecord } from '../types'
+import type { ModulePageConfig, NavItem } from '../types'
 import { moduleFormConfigs } from './moduleForms'
 
-export const demoAccounts = [
-  ['Super Admin', 'admin@estateflow.test'],
-  ['Property Manager', 'manager@estateflow.test'],
-  ['Accountant', 'accountant@estateflow.test'],
-  ['Sales Agent', 'sales@estateflow.test'],
-  ['Maintenance', 'maintenance@estateflow.test'],
-  ['Owner', 'owner@estateflow.test'],
-  ['Tenant', 'tenant@estateflow.test'],
-]
-
-export const metrics = [
-  {
-    label: 'Portfolio value',
-    value: 'KES 1.42B',
-    helper: '+8.4% this quarter',
-    icon: CircleDollarSign,
-  },
-  {
-    label: 'Active listings',
-    value: '128',
-    helper: '18 ready for tour',
-    icon: Building2,
-  },
-  {
-    label: 'Occupancy rate',
-    value: '94.2%',
-    helper: '36 leases renewed',
-    icon: ShieldCheck,
-  },
-  {
-    label: 'Open work orders',
-    value: '23',
-    helper: '7 due today',
-    icon: Wrench,
-  },
-]
-
-export const initialProperties: PropertyRecord[] = [
-  {
-    id: 'prop-riverside-heights',
-    title: 'Riverside Heights',
-    category: 'Apartment block',
-    location: 'Westlands, Nairobi',
-    owner: 'Savannah Holdings Ltd',
-    price: 'KES 21.5M',
-    status: 'For sale',
-    beds: 4,
-    baths: 3,
-    units: 18,
-    documents: 7,
-    image:
-      'https://images.unsplash.com/photo-1600585154340-be6161a56a0c?auto=format&fit=crop&w=900&q=80',
-    notes: 'Premium duplex inventory with two staged units and active buyer tours.',
-  },
-  {
-    id: 'prop-amani-courtyard',
-    title: 'Amani Courtyard',
-    category: 'Townhouses',
-    location: 'Kileleshwa, Nairobi',
-    owner: 'Nia Property Group',
-    price: 'KES 165K/mo',
-    status: 'Leasing',
-    beds: 3,
-    baths: 2,
-    units: 12,
-    documents: 5,
-    image:
-      'https://images.unsplash.com/photo-1600607687939-ce8a6c25118c?auto=format&fit=crop&w=900&q=80',
-    notes: 'Three vacant homes are ready for tenant screening this week.',
-  },
-  {
-    id: 'prop-mombasa-road-studios',
-    title: 'Mombasa Road Studios',
-    category: 'Serviced studios',
-    location: 'Syokimau, Machakos',
-    owner: 'Coastline Estates',
-    price: 'KES 58K/mo',
-    status: 'Managed',
-    beds: 1,
-    baths: 1,
-    units: 42,
-    documents: 11,
-    image:
-      'https://images.unsplash.com/photo-1600566753190-17f0baa2a6c3?auto=format&fit=crop&w=900&q=80',
-    notes: 'Short-stay conversion under review after maintenance inspection.',
-  },
-]
-
-export const activities = [
-  ['Lease review', 'Garden Estate Villa', 'Today, 11:30'],
-  ['Viewing confirmed', 'Amani Courtyard', 'Today, 14:00'],
-  ['Inspection report', 'Riverside Heights', 'Tomorrow, 09:00'],
-  ['Payment follow-up', 'Lavington Lofts', 'Jun 25'],
-]
-
-export const pipeline = [
-  ['New inquiries', 42, '68%'],
-  ['Screening', 19, '44%'],
-  ['Tours booked', 14, '36%'],
-  ['Offers pending', 8, '22%'],
-] as const
-
 export const navItems: NavItem[] = [
-  { label: 'Dashboard', path: '/', icon: LayoutDashboard, permission: 'dashboard:read' },
-  { label: 'Properties', path: '/properties', icon: Building2, permission: 'property:read' },
-  { label: 'Units', path: '/units', icon: Home, permission: 'unit:read' },
-  { label: 'Vacancies', path: '/vacancies', icon: Home, permission: 'vacancy:read' },
-  { label: 'Tenants', path: '/tenants', icon: Users, permission: 'tenant:read' },
-  { label: 'Owners', path: '/owners', icon: ShieldCheck, permission: 'owner:read' },
-  { label: 'Leases', path: '/leases', icon: FileText, permission: 'lease:read' },
-  { label: 'Sales', path: '/sales', icon: CircleDollarSign, permission: 'sales:read' },
-  { label: 'Rent', path: '/rent', icon: WalletCards, permission: 'rent:read' },
-  { label: 'Payments', path: '/payments', icon: CreditCard, permission: 'payment:read' },
-  { label: 'Accounting', path: '/accounting', icon: Landmark, permission: 'accounting:read' },
-  { label: 'Maintenance', path: '/maintenance', icon: Wrench, permission: 'maintenance:read' },
-  { label: 'Documents', path: '/documents', icon: FolderArchive, permission: 'document:read' },
-  { label: 'Reports', path: '/reports', icon: BarChart3, permission: 'report:read' },
-  { label: 'Settings', path: '/settings', icon: Settings, permission: 'role:manage' },
+  { label: 'Dashboard', path: '/dashboard', icon: LayoutDashboard, permission: 'dashboard:read', description: 'Portfolio command center and key metrics.' },
+  { label: 'Properties', path: '/properties', icon: Building2, permission: 'property:read', description: 'Inventory records and ownership details.' },
+  { label: 'Units', path: '/units', icon: Home, permission: 'unit:read', description: 'Availability, occupancy, and unit controls.' },
+  { label: 'Tenants', path: '/tenants', icon: Users, permission: 'tenant:read', description: 'Tenant profiles and communication.' },
+  { label: 'Owners', path: '/owners', icon: ShieldCheck, permission: 'owner:manage', description: 'Owner accounts and portfolio visibility.' },
+  { label: 'Sales', path: '/sales', icon: CircleDollarSign, permission: 'sales:read', description: 'Sales pipeline and closings.' },
+  { label: 'Payments', path: '/payments', icon: CreditCard, permission: 'payment:read', description: 'Payment processing and reconciliation.' },
+  { label: 'Accounting', path: '/accounting', icon: Landmark, permission: 'accounting:read', description: 'Ledger and financial controls.' },
+  { label: 'Maintenance', path: '/maintenance', icon: Wrench, permission: 'maintenance:read', description: 'Requests, vendors, and work orders.' },
+  { label: 'Documents', path: '/documents', icon: FolderArchive, permission: 'document:read', description: 'Files, approvals, and secure records.' },
+  { label: 'Reports', path: '/reports', icon: BarChart3, permission: 'report:read', description: 'Portfolio analytics and exports.' },
+  { label: 'Settings', path: '/settings', icon: Settings, permission: 'role:manage', description: 'Roles, permissions, and system setup.' },
 ]
 
 export const modulePages: ModulePageConfig[] = [
@@ -145,16 +38,6 @@ export const modulePages: ModulePageConfig[] = [
     title: 'Availability and unit controls',
     summary: 'Track rentable spaces, current occupants, amenities, and readiness from one queue.',
     icon: Home,
-    stats: [
-      ['Vacant units', '18', '6 ready for viewing'],
-      ['Under repair', '7', '3 vendor-assigned'],
-      ['Average rent', 'KES 82K', '+4.1% vs last quarter'],
-    ],
-    rows: [
-      { primary: 'RH-A14', secondary: 'Riverside Heights', status: 'Vacant', meta: 'KES 145K/mo' },
-      { primary: 'AC-T03', secondary: 'Amani Courtyard', status: 'Reserved', meta: 'KES 165K/mo' },
-      { primary: 'MS-S22', secondary: 'Mombasa Road Studios', status: 'Occupied', meta: 'KES 58K/mo' },
-    ],
     form: moduleFormConfigs.units,
   },
   {
@@ -164,55 +47,16 @@ export const modulePages: ModulePageConfig[] = [
     title: 'Tenant profiles and communication',
     summary: 'Keep screening, lease contacts, balances, and conversation history within reach.',
     icon: Users,
-    stats: [
-      ['Active tenants', '286', '14 new this month'],
-      ['Pending checks', '9', 'Identity and income review'],
-      ['Open messages', '12', '4 marked urgent'],
-    ],
-    rows: [
-      { primary: 'Amina Wekesa', secondary: 'Amani Courtyard T03', status: 'Screening', meta: 'Updated today' },
-      { primary: 'Brian Otieno', secondary: 'Riverside Heights A14', status: 'Tour booked', meta: 'Today, 14:00' },
-      { primary: 'Maya Shah', secondary: 'Mombasa Road Studios S22', status: 'Active', meta: 'Lease renews Jul 18' },
-    ],
     form: moduleFormConfigs.tenants,
   },
   {
     path: '/owners',
-    permission: 'owner:read',
+    permission: 'owner:manage',
     eyebrow: 'Owner management',
     title: 'Owner accounts and portfolio visibility',
     summary: 'Review owner portfolios, management fees, statements, payouts, and approvals.',
     icon: ShieldCheck,
-    stats: [
-      ['Managed owners', '42', '8 institutional accounts'],
-      ['Pending payouts', 'KES 12.8M', 'Due this week'],
-      ['Statements', '31', 'Ready for review'],
-    ],
-    rows: [
-      { primary: 'Savannah Holdings Ltd', secondary: '18 units', status: 'Statement ready', meta: 'KES 4.8M' },
-      { primary: 'Nia Property Group', secondary: '12 units', status: 'Payout pending', meta: 'KES 2.1M' },
-      { primary: 'Coastline Estates', secondary: '42 units', status: 'Inspection review', meta: 'KES 5.9M' },
-    ],
     form: moduleFormConfigs.owners,
-  },
-  {
-    path: '/leases',
-    permission: 'lease:read',
-    eyebrow: 'Lease management',
-    title: 'Lease lifecycle dashboard',
-    summary: 'Monitor drafts, signatures, renewals, deposits, move-ins, and expirations.',
-    icon: FileText,
-    stats: [
-      ['Active leases', '268', '94.2% occupancy'],
-      ['Renewals due', '36', 'Next 45 days'],
-      ['Drafts pending', '11', 'Awaiting approval'],
-    ],
-    rows: [
-      { primary: 'Amani Courtyard T03', secondary: 'Starts Jul 1', status: 'Draft sent', meta: 'KES 165K/mo' },
-      { primary: 'Riverside Heights A14', secondary: 'Deposit pending', status: 'Negotiation', meta: 'KES 145K/mo' },
-      { primary: 'Mombasa Road Studios S22', secondary: 'Expires Jul 18', status: 'Renewal due', meta: 'KES 58K/mo' },
-    ],
-    form: moduleFormConfigs.leases,
   },
   {
     path: '/sales',
@@ -221,36 +65,7 @@ export const modulePages: ModulePageConfig[] = [
     title: 'Sales pipeline and closings',
     summary: 'Coordinate buyer leads, reservations, offers, contract milestones, and commissions.',
     icon: CircleDollarSign,
-    stats: [
-      ['Qualified leads', '42', '9 hot prospects'],
-      ['Offers pending', '8', 'KES 184M total'],
-      ['Closings', '3', 'This month'],
-    ],
-    rows: [
-      { primary: 'Riverside Heights PH2', secondary: 'KES 28M', status: 'Offer pending', meta: 'Agent: Wairimu' },
-      { primary: 'Karen Ridge Villas', secondary: 'KES 54M', status: 'Reservation', meta: 'Deposit due Jun 26' },
-      { primary: 'Garden Estate Villa', secondary: 'KES 42M', status: 'Contract review', meta: 'Legal assigned' },
-    ],
     form: moduleFormConfigs.sales,
-  },
-  {
-    path: '/rent',
-    permission: 'rent:read',
-    eyebrow: 'Rent collection',
-    title: 'Invoices, balances, and receipts',
-    summary: 'Track recurring rent, unpaid balances, receipts, waivers, and tenant statements.',
-    icon: WalletCards,
-    stats: [
-      ['Collected', 'KES 38.6M', 'This month'],
-      ['Outstanding', 'KES 4.2M', '18 tenant balances'],
-      ['Receipts', '214', 'Posted automatically'],
-    ],
-    rows: [
-      { primary: 'Maya Shah', secondary: 'KES 58K', status: 'Paid', meta: 'Receipt #RF-1092' },
-      { primary: 'Amina Wekesa', secondary: 'KES 330K', status: 'Deposit due', meta: 'Due Jun 27' },
-      { primary: 'Joseph Kariuki', secondary: 'KES 92K', status: 'Overdue', meta: 'Reminder sent' },
-    ],
-    form: moduleFormConfigs.rent,
   },
   {
     path: '/payments',
@@ -259,16 +74,6 @@ export const modulePages: ModulePageConfig[] = [
     title: 'Payment processing and reconciliation',
     summary: 'Match bank, card, and mobile money payments with invoices and owner payouts.',
     icon: CreditCard,
-    stats: [
-      ['Unmatched', '14', 'Needs review'],
-      ['Refunds', '3', 'Awaiting approval'],
-      ['Reconciled', '98.1%', 'Month to date'],
-    ],
-    rows: [
-      { primary: 'M-Pesa batch 7421', secondary: 'KES 1.8M', status: 'Partially matched', meta: '14 entries' },
-      { primary: 'Bank transfer', secondary: 'KES 450K', status: 'Matched', meta: 'Savannah Holdings' },
-      { primary: 'Card payment', secondary: 'KES 72K', status: 'Refund review', meta: 'Tenant move-out' },
-    ],
     form: moduleFormConfigs.payments,
   },
   {
@@ -278,16 +83,6 @@ export const modulePages: ModulePageConfig[] = [
     title: 'Ledger and financial controls',
     summary: 'Review journals, property ledgers, owner fees, trial balance, and month-end close.',
     icon: Landmark,
-    stats: [
-      ['Trial balance', 'Balanced', 'As of Jun 23'],
-      ['Journals', '27', '5 awaiting approval'],
-      ['Management fees', 'KES 3.1M', 'Accrued this month'],
-    ],
-    rows: [
-      { primary: 'Rental income', secondary: 'Credit - KES 38.6M', status: 'Posted', meta: 'June ledger' },
-      { primary: 'Maintenance expense', secondary: 'Debit - KES 2.4M', status: 'Under review', meta: 'Vendor costs' },
-      { primary: 'Owner payable', secondary: 'Credit - KES 12.8M', status: 'Pending payout', meta: 'Payout cycle' },
-    ],
     form: moduleFormConfigs.accounting,
   },
   {
@@ -297,16 +92,6 @@ export const modulePages: ModulePageConfig[] = [
     title: 'Requests, vendors, and work orders',
     summary: 'Prioritize repair tickets, inspections, vendor assignments, and completion proof.',
     icon: Wrench,
-    stats: [
-      ['Open orders', '23', '7 due today'],
-      ['Vendor quotes', '6', 'Awaiting selection'],
-      ['SLA risk', '4', 'Needs escalation'],
-    ],
-    rows: [
-      { primary: 'AC-T03 plumbing', secondary: 'Due today', status: 'Vendor assigned', meta: 'KES 18K estimate' },
-      { primary: 'RH lobby lights', secondary: 'Due Jun 24', status: 'Quote requested', meta: 'Facilities team' },
-      { primary: 'MS-S22 AC service', secondary: 'Closed today', status: 'Completed', meta: 'Photos attached' },
-    ],
     form: moduleFormConfigs.maintenance,
   },
   {
@@ -316,16 +101,6 @@ export const modulePages: ModulePageConfig[] = [
     title: 'Files, approvals, and secure records',
     summary: 'Store leases, title documents, inspection images, IDs, receipts, and statements.',
     icon: FolderArchive,
-    stats: [
-      ['Total files', '1,824', '312 added this month'],
-      ['Needs signature', '9', 'Lease pack queue'],
-      ['Expiring docs', '6', 'Next 30 days'],
-    ],
-    rows: [
-      { primary: 'Lease pack AC-T03', secondary: 'Amina Wekesa', status: 'Signature pending', meta: '5 files' },
-      { primary: 'Title deed RH', secondary: 'Savannah Holdings', status: 'Verified', meta: '2 files' },
-      { primary: 'Inspection photos MS', secondary: 'Maintenance', status: 'Uploaded', meta: '18 files' },
-    ],
     form: moduleFormConfigs.documents,
   },
   {
@@ -335,16 +110,6 @@ export const modulePages: ModulePageConfig[] = [
     title: 'Portfolio analytics and exports',
     summary: 'Build occupancy, collections, performance, maintenance, and owner reports.',
     icon: BarChart3,
-    stats: [
-      ['Occupancy', '94.2%', '+2.6% month over month'],
-      ['Collection rate', '90.2%', 'KES 4.2M outstanding'],
-      ['Exports', '17', 'Generated this week'],
-    ],
-    rows: [
-      { primary: 'Owner statement pack', secondary: 'Monthly', status: 'Ready', meta: '31 statements' },
-      { primary: 'Collections report', secondary: 'Weekly', status: 'Scheduled', meta: 'Next run Friday' },
-      { primary: 'Maintenance SLA', secondary: 'Operational', status: 'Draft', meta: '4 risk items' },
-    ],
     form: moduleFormConfigs.reports,
   },
   {
@@ -354,16 +119,6 @@ export const modulePages: ModulePageConfig[] = [
     title: 'Roles, permissions, and system setup',
     summary: 'Configure access levels, module permissions, notifications, and operational defaults.',
     icon: Settings,
-    stats: [
-      ['Roles', '7', 'Seeded demo access'],
-      ['Permissions', '31', 'Module based'],
-      ['Invites', '5', 'Awaiting acceptance'],
-    ],
-    rows: [
-      { primary: 'Super Admin', secondary: 'Full access', status: 'Active', meta: '31 permissions' },
-      { primary: 'Property Manager', secondary: 'Operations', status: 'Active', meta: '22 permissions' },
-      { primary: 'Accountant', secondary: 'Financial', status: 'Active', meta: '13 permissions' },
-    ],
     form: moduleFormConfigs.settings,
   },
 ]

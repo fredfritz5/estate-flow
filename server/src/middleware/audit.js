@@ -20,10 +20,14 @@ export function auditMutations(req, res, next) {
     const segments = req.path.split('/').filter(Boolean)
     const entityType = segments[0] || req.baseUrl.split('/').filter(Boolean).at(-1) || 'api'
     const entityId = req.params?.id || segments.find((segment) => /^\d+$/.test(segment)) || null
+    const organizationId = req.user.isPlatformAdmin
+      ? (req.query?.organizationId || req.body?.organizationId || null)
+      : req.user.organizationId
     db.execute(
-      `INSERT INTO audit_logs (user_id, action, entity_type, entity_id, details)
-       VALUES (?, ?, ?, ?, ?)`,
+      `INSERT INTO audit_logs (organization_id, user_id, action, entity_type, entity_id, details)
+       VALUES (?, ?, ?, ?, ?, ?)`,
       [
+        organizationId,
         req.user.id,
         `${req.method} ${req.baseUrl}${req.route?.path || req.path}`,
         entityType,

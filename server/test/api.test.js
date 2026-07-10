@@ -4,11 +4,13 @@ import { createApp } from '../src/app.js'
 import { db } from '../src/config/database.js'
 import { runMigrations } from '../src/database/migrate.js'
 import { seedDatabase } from '../src/database/seed.js'
+import { seedTestFixtures } from './fixtures.js'
 
 let databaseAvailable = false
 try {
   await runMigrations()
   await seedDatabase()
+  await seedTestFixtures()
   databaseAvailable = true
 } catch (error) {
   console.warn(`Skipping MySQL integration tests: ${error.code || error.message}`)
@@ -27,8 +29,22 @@ after(async () => {
   await db.end()
 })
 
-async function login(email = 'admin@estateflow.test') {
+async function login(email = 'admin@estateflow.test', organizationSlug = 'razzo-africa') {
   const response = await fetch(`${baseUrl}/auth/login`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ organizationSlug, email, password: 'Password123!' }),
+  })
+  assert.equal(response.status, 200)
+  const body = await response.json()
+  return {
+    authorization: `Bearer ${body.accessToken}`,
+    cookie: response.headers.get('set-cookie').split(';')[0],
+  }
+}
+
+async function platformLogin(email = 'platform@estateflow.test') {
+  const response = await fetch(`${baseUrl}/auth/platform-login`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ email, password: 'Password123!' }),
@@ -898,4 +914,85 @@ test('creates and converts a unit reservation', { skip: !databaseAvailable }, as
 
   assert.equal((await fetch(`${baseUrl}/sales/transactions/${sale.id}`, { method: 'DELETE', headers })).status, 204)
   assert.equal((await fetch(`${baseUrl}/sales/reservations/${reservation.id}`, { method: 'DELETE', headers })).status, 204)
+})
+
+test('isolates data between organizations and blocks cross-org login', { skip: !databaseAvailable }, async () => {
+  const stamp = Date.now()
+  const orgSlug = `acme-rentals-${stamp}`
+  const adminEmail = `owner-${stamp}@acme-rentals.test`
+
+  const signupResponse = await fetch(`${baseUrl}/auth/signup`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      organizationName: `Acme Rentals ${stamp}`,
+      organizationSlug: orgSlug,
+      fullName: 'Acme Owner',
+      email: adminEmail,
+      password: 'Password123!',
+    }),
+  })
+  assert.equal(signupResponse.status, 201)
+  const signupBody = await signupResponse.json()
+  assert.equal(signupBody.organizationSlug, orgSlug)
+  const acmeHeaders = { authorization: `Bearer ${signupBody.accessToken}` }
+
+  // Cross-org login must fail: right email, wrong organization slug.
+  const wrongOrgLogin = await fetch(`${baseUrl}/auth/login`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ organizationSlug: 'razzo-africa', email: adminEmail, password: 'Password123!' }),
+  })
+  assert.equal(wrongOrgLogin.status, 401)
+
+  // Right slug, right email must succeed.
+  const rightOrgLogin = await fetch(`${baseUrl}/auth/login`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ organizationSlug: orgSlug, email: adminEmail, password: 'Password123!' }),
+  })
+  assert.equal(rightOrgLogin.status, 200)
+
+  const acmePropertyId = `property-acme-${stamp}`
+  const createAcmeProperty = await fetch(`${baseUrl}/properties`, {
+    method: 'POST',
+    headers: { ...acmeHeaders, 'content-type': 'application/json' },
+    body: JSON.stringify({
+      id: acmePropertyId,
+      title: `Acme Tower ${stamp}`,
+      category: 'Residential',
+      location: 'Kilimani, Nairobi',
+      owner: 'Acme Owner',
+      price: 'KES 50,000/mo',
+      status: 'Active',
+    }),
+  })
+  assert.equal(createAcmeProperty.status, 201)
+
+  const razzoSession = await login()
+  const razzoHeaders = { authorization: razzoSession.authorization }
+
+  // Razzo staff must not see Acme's property.
+  const razzoProperties = await (await fetch(`${baseUrl}/properties`, { headers: razzoHeaders })).json()
+  assert.ok(!razzoProperties.data.some((property) => property.id === acmePropertyId))
+
+  // Acme must not see Razzo's seeded properties.
+  const acmeProperties = await (await fetch(`${baseUrl}/properties`, { headers: acmeHeaders })).json()
+  assert.ok(acmeProperties.data.some((property) => property.id === acmePropertyId))
+  assert.ok(!acmeProperties.data.some((property) => property.id === 'prop-riverside-heights'))
+
+  // Acme's dashboard/lookups must not surface Razzo's seeded inventory either.
+  const acmeDashboard = await (await fetch(`${baseUrl}/dashboard/summary`, { headers: acmeHeaders })).json()
+  assert.equal(acmeDashboard.inventory.propertyCount, 1)
+  const acmeLookups = await (await fetch(`${baseUrl}/lookups`, { headers: acmeHeaders })).json()
+  assert.ok(!acmeLookups.properties.some((option) => option.value === 'prop-riverside-heights'))
+
+  // A platform admin browsing without an organization filter sees data from both orgs.
+  const platformSession = await platformLogin()
+  const platformHeaders = { authorization: platformSession.authorization }
+  const platformProperties = await (await fetch(`${baseUrl}/properties`, { headers: platformHeaders })).json()
+  assert.ok(platformProperties.data.some((property) => property.id === acmePropertyId))
+  assert.ok(platformProperties.data.some((property) => property.id === 'prop-riverside-heights'))
+
+  assert.equal((await fetch(`${baseUrl}/properties/${acmePropertyId}`, { method: 'DELETE', headers: acmeHeaders })).status, 204)
 })

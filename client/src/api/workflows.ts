@@ -22,4 +22,51 @@ export const workflowsApi = {
   trialBalance: () => apiClient.get<{ data: WorkflowRecord[]; totalDebit: number; totalCredit: number }>('/workflows/accounting/trial-balance'),
   generateReport: (payload: Record<string, string>) => apiClient.post<{ reportType: string; periodStart: string; periodEnd: string; data: WorkflowRecord[] }>('/workflows/reports/generate', payload),
   notifications: () => apiClient.get<{ data: WorkflowRecord[]; total: number }>('/workflows/notifications'),
+  collectionsStatus: () => apiClient.get<{ data: CollectionsStatusTenant[] }>('/workflows/rent-collection/status'),
+  collectionSummary: (month?: string) =>
+    apiClient.get<{ data: CollectionSummaryRow[] }>('/workflows/rent-collection/summary', { params: month ? { month } : undefined }),
+  ownerPayoutSnapshot: () => apiClient.get<{ data: OwnerPayoutSnapshotRow[] }>('/workflows/owners/payout-snapshot'),
+}
+
+export type CollectionsStatusCharge = {
+  invoiceId: number
+  invoiceNumber: string
+  chargeType: string
+  balance: number
+  dueDate: string
+  status: string
+  daysUntilDue: number | null
+  remindersSent: { stage: string; status: string; sentAt: string }[]
+}
+
+export type CollectionsStatusTenant = {
+  tenantId: number
+  tenantName: string
+  propertyId: string
+  propertyTitle: string
+  unitId: number
+  unitNumber: string
+  unit: string
+  expectedMonthly: number
+  totalBalance: number
+  charges: CollectionsStatusCharge[]
+}
+
+export type CollectionSummaryRow = {
+  chargeType: string
+  billedAmount: number
+  collectedAmount: number
+  outstandingAmount: number
+  collectionRate: number
+}
+
+export type OwnerPayoutSnapshotRow = {
+  ownerId: number
+  owner: string
+  periodStart: string
+  periodEnd: string
+  rentalIncome: number
+  expenses: number
+  managementFee: number
+  payoutAmount: number
 }

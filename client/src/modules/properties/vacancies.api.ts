@@ -4,6 +4,7 @@ export type VacancyRecord = {
   id: number
   unitNumber: string
   unitType: string
+  listingType: string
   bedrooms: number
   bathrooms: number
   rentAmount: number
@@ -24,8 +25,8 @@ export type VacancyResponse = {
 }
 
 export const vacanciesApi = {
-  list: async () => {
-    const response = await apiClient.get<VacancyResponse>('/rentals/vacancies')
+  list: async (filters?: { propertyId?: string }) => {
+    const response = await apiClient.get<VacancyResponse>('/rentals/vacancies', { params: filters })
     return {
       ...response,
       data: {

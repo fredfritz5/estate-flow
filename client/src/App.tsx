@@ -2,19 +2,29 @@ import { useEffect, useMemo, useState } from 'react'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { Toaster, toast } from 'sonner'
 import './App.css'
-import { LoginPage, ProtectedRoute, filterByPermission, hasPermission, useAuthSession } from './auth'
+import {
+  LoginPage,
+  PlatformLoginPage,
+  ProtectedRoute,
+  SignupPage,
+  WelcomePage,
+  filterByPermission,
+  hasPermission,
+  useAuthSession,
+} from './auth'
 import { Sidebar } from './components/Sidebar'
 import { Topbar } from './components/Topbar'
-import { initialProperties, navItems } from './config/moduleCatalog'
-import { optionLabel, uploadDocuments } from './api'
+import { navItems } from './config/moduleCatalog'
+import { apiErrorMessage, optionLabel, uploadDocuments } from './api'
 import { AccountingPage } from './modules/accounting'
 import { DashboardPage } from './modules/dashboard'
 import { DocumentsPage } from './modules/documents'
-import { LeasesPage } from './modules/leases'
+import { WorkspaceHubPage } from './modules/hub'
 import { MaintenancePage } from './modules/maintenance'
 import { OwnersPage } from './modules/owners'
-import { InvoicesPage, PaymentsPage } from './modules/payments'
-import { PropertiesPage, UnitsPage, VacanciesPage } from './modules/properties'
+import { PaymentsPage } from './modules/payments'
+import { PlatformConsolePage } from './modules/platform'
+import { PropertiesPage, UnitDetailPage, UnitsPage } from './modules/properties'
 import { propertiesApi } from './modules/properties'
 import { ReportsPage } from './modules/reports'
 import { SalesPage } from './modules/sales'
@@ -32,9 +42,9 @@ function App() {
 }
 
 function EstateFlowApp() {
-  const { error, isLoading, login, logout, user } = useAuthSession()
-  const [properties, setProperties] = useState(initialProperties)
-  const [selectedPropertyId, setSelectedPropertyId] = useState(initialProperties[0].id)
+  const { clearError, error, isLoading, login, logout, platformLogin, signup, user } = useAuthSession()
+  const [properties, setProperties] = useState<PropertyRecord[]>([])
+  const [selectedPropertyId, setSelectedPropertyId] = useState('')
   const [isSidebarOpen, setIsSidebarOpen] = useState(false)
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false)
   const [isMobileViewport, setIsMobileViewport] = useState(() => window.innerWidth <= 820)
@@ -70,10 +80,10 @@ function EstateFlowApp() {
     let active = true
     propertiesApi.list()
       .then(({ data }) => {
-        if (active && data.data.length) {
+        if (active) {
           setProperties(data.data)
           setSelectedPropertyId((current) =>
-            data.data.some((property) => property.id === current) ? current : data.data[0].id,
+            data.data.some((property) => property.id === current) ? current : data.data[0]?.id || '',
           )
           setPropertyApiError('')
         }
@@ -90,16 +100,45 @@ function EstateFlowApp() {
   }, [user])
 
   if (!user) {
-    return <LoginPage error={error} isLoading={isLoading} onLogin={login} />
+    return (
+      <Routes>
+        <Route path="/welcome" element={<WelcomePage />} />
+        <Route
+          path="/login"
+          element={<LoginPage error={error} isLoading={isLoading} onClearError={clearError} onLogin={login} />}
+        />
+        <Route
+          path="/signup"
+          element={<SignupPage error={error} isLoading={isLoading} onClearError={clearError} onSignup={signup} />}
+        />
+        <Route
+          path="/platform-login"
+          element={
+            <PlatformLoginPage
+              error={error}
+              isLoading={isLoading}
+              onClearError={clearError}
+              onPlatformLogin={platformLogin}
+            />
+          }
+        />
+        <Route path="*" element={<Navigate to="/welcome" replace />} />
+      </Routes>
+    )
+  }
+
+  if (user.isPlatformAdmin) {
+    return <PlatformConsolePage onLogout={() => void logout()} user={user} />
   }
 
   const selectedProperty =
     properties.find((property) => property.id === selectedPropertyId) || properties[0]
   const canCreateProperty = hasPermission(user, 'property:create')
   const canUpdateProperty = hasPermission(user, 'property:update')
+  const canDeleteProperty = hasPermission(user, 'data:delete')
 
   function handleMarkActive() {
-    if (!canUpdateProperty) return
+    if (!canUpdateProperty || !selectedProperty) return
 
     setProperties((current) =>
       current.map((property) =>
@@ -125,7 +164,7 @@ function EstateFlowApp() {
       baths: existing?.baths || 0,
       units: existing?.units || 0,
       documents: existing?.documents || 0,
-      image: files[0] ? URL.createObjectURL(files[0]) : existing?.image || initialProperties[0].image,
+      image: files[0] ? URL.createObjectURL(files[0]) : existing?.image || '',
       notes: text('description') || existing?.notes || 'New property record.',
     }
 
@@ -175,6 +214,24 @@ function EstateFlowApp() {
       })
   }
 
+  function handleDeleteProperty(propertyId: string) {
+    if (!canDeleteProperty) return
+    const previousProperties = properties
+    setProperties((current) => current.filter((property) => property.id !== propertyId))
+    setSelectedPropertyId((current) => current === propertyId ? '' : current)
+    propertiesApi.remove(propertyId)
+      .then(() => {
+        setPropertyApiError('')
+        toast.success('Property deleted.')
+      })
+      .catch((error) => {
+        const message = apiErrorMessage(error, 'Property delete failed. Your previous data was restored.')
+        setProperties(previousProperties)
+        setPropertyApiError(message)
+        toast.error(message)
+      })
+  }
+
   function toggleNavigation() {
     if (isMobileViewport) {
       setIsSidebarOpen((current) => !current)
@@ -203,8 +260,9 @@ function EstateFlowApp() {
         {propertyApiError ? <p className="api-status api-error global-api-error">{propertyApiError}</p> : null}
 
         <Routes>
+          <Route path="/" element={<WorkspaceHubPage items={visibleNavItems} user={user} />} />
           <Route
-            path="/"
+            path="/dashboard"
             element={
               <ProtectedRoute permission="dashboard:read" user={user}>
                 <DashboardPage
@@ -226,8 +284,10 @@ function EstateFlowApp() {
             element={
               <ProtectedRoute permission="property:read" user={user}>
                 <PropertiesPage
+                  canDeleteProperty={canDeleteProperty}
                   properties={properties}
                   selectedProperty={selectedProperty}
+                  onDeleteProperty={handleDeleteProperty}
                   onSelectProperty={setSelectedPropertyId}
                   onSaveProperty={handleSaveProperty}
                 />
@@ -237,31 +297,43 @@ function EstateFlowApp() {
           <Route
             path="/properties/:propertyId/units"
             element={
+              <ProtectedRoute anyOf={['unit:read', 'vacancy:read']} user={user}>
+                <UnitsPage user={user} />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/properties/:propertyId/units/:unitId"
+            element={
               <ProtectedRoute permission="unit:read" user={user}>
-                <UnitsPage />
+                <UnitDetailPage user={user} />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/units/:unitId"
+            element={
+              <ProtectedRoute permission="unit:read" user={user}>
+                <UnitDetailPage user={user} />
               </ProtectedRoute>
             }
           />
           <Route
             path="/units"
             element={
-              <ProtectedRoute permission="unit:read" user={user}>
-                <UnitsPage />
+              <ProtectedRoute anyOf={['unit:read', 'vacancy:read']} user={user}>
+                <UnitsPage user={user} />
               </ProtectedRoute>
             }
           />
-          <Route path="/vacancies" element={<ProtectedRoute permission="vacancy:read" user={user}><VacanciesPage user={user} /></ProtectedRoute>} />
-          <Route path="/tenants" element={<ProtectedRoute permission="tenant:read" user={user}><TenantsPage /></ProtectedRoute>} />
-          <Route path="/owners" element={<ProtectedRoute permission="owner:read" user={user}><OwnersPage /></ProtectedRoute>} />
-          <Route path="/leases" element={<ProtectedRoute permission="lease:read" user={user}><LeasesPage /></ProtectedRoute>} />
-          <Route path="/sales" element={<ProtectedRoute permission="sales:read" user={user}><SalesPage /></ProtectedRoute>} />
-          <Route path="/rent" element={<ProtectedRoute permission="rent:read" user={user}><InvoicesPage /></ProtectedRoute>} />
-          <Route path="/invoices" element={<ProtectedRoute permission="rent:read" user={user}><InvoicesPage /></ProtectedRoute>} />
-          <Route path="/payments" element={<ProtectedRoute permission="payment:read" user={user}><PaymentsPage currentUserName={user.name} /></ProtectedRoute>} />
-          <Route path="/accounting" element={<ProtectedRoute permission="accounting:read" user={user}><AccountingPage /></ProtectedRoute>} />
-          <Route path="/maintenance" element={<ProtectedRoute permission="maintenance:read" user={user}><MaintenancePage /></ProtectedRoute>} />
-          <Route path="/documents" element={<ProtectedRoute permission="document:read" user={user}><DocumentsPage /></ProtectedRoute>} />
-          <Route path="/reports" element={<ProtectedRoute permission="report:read" user={user}><ReportsPage /></ProtectedRoute>} />
+          <Route path="/tenants" element={<ProtectedRoute permission="tenant:read" user={user}><TenantsPage user={user} /></ProtectedRoute>} />
+          <Route path="/owners" element={<ProtectedRoute permission="owner:manage" user={user}><OwnersPage user={user} /></ProtectedRoute>} />
+          <Route path="/sales" element={<ProtectedRoute permission="sales:read" user={user}><SalesPage user={user} /></ProtectedRoute>} />
+          <Route path="/payments" element={<ProtectedRoute permission="payment:read" user={user}><PaymentsPage currentUserName={user.name} user={user} /></ProtectedRoute>} />
+          <Route path="/accounting" element={<ProtectedRoute permission="accounting:read" user={user}><AccountingPage user={user} /></ProtectedRoute>} />
+          <Route path="/maintenance" element={<ProtectedRoute permission="maintenance:read" user={user}><MaintenancePage user={user} /></ProtectedRoute>} />
+          <Route path="/documents" element={<ProtectedRoute permission="document:read" user={user}><DocumentsPage user={user} /></ProtectedRoute>} />
+          <Route path="/reports" element={<ProtectedRoute permission="report:read" user={user}><ReportsPage user={user} /></ProtectedRoute>} />
           <Route path="/settings" element={<ProtectedRoute permission="role:manage" user={user}><SettingsPage /></ProtectedRoute>} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>

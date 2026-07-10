@@ -21,6 +21,7 @@ export const permissions = {
   TENANT_READ: 'tenant:read',
   OWNER_READ: 'owner:read',
   OWNER_WRITE: 'owner:write',
+  OWNER_MANAGE: 'owner:manage',
   LEASE_CREATE: 'lease:create',
   LEASE_READ: 'lease:read',
   SALES_READ: 'sales:read',
@@ -40,6 +41,9 @@ export const permissions = {
   REPORT_WRITE: 'report:write',
   USER_MANAGE: 'user:manage',
   ROLE_MANAGE: 'role:manage',
+  // Deliberately not added to any role's list below except via allPermissions (Super Admin
+  // only) - deleting a record is a distinct, higher-stakes power from creating/updating it.
+  DATA_DELETE: 'data:delete',
 }
 
 const allPermissions = Object.values(permissions)

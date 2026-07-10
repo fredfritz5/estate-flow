@@ -14,6 +14,7 @@ type UnitRecord = {
   propertyId: string
   property: string
   unitType: string
+  listingType: string
   unitNumber: string
   bedrooms: number
   bathrooms: number
@@ -58,9 +59,11 @@ type InvoiceRecord = {
   id: number
   invoiceNumber: string
   leaseId: number
+  unitId?: number
   tenant: string
   unit: string
   property: string
+  chargeType: string
   periodStart: string
   periodEnd: string
   amountDue: number
@@ -148,14 +151,16 @@ function dateOnly(value: string) {
 }
 
 function unitToRow(unit: UnitRecord): DataTableRow {
+  const listingLabel = unit.listingType === 'ForSale' ? 'For sale' : 'For rent'
   return {
     id: String(unit.id),
     primary: unit.unitNumber,
-    secondary: unit.currentTenant ? `${unit.property} • ${unit.currentTenant}` : unit.property,
+    secondary: unit.currentTenant ? `${unit.property} • ${unit.currentTenant}` : `${unit.property} • ${listingLabel}`,
     status: unit.availabilityStatus,
-    meta: `${money(unit.rentAmount)}/mo`,
+    meta: unit.listingType === 'ForSale' ? money(unit.salePrice) : `${money(unit.rentAmount)}/mo`,
     formValues: {
       propertyId: unit.property,
+      listingType: unit.listingType || 'ForRent',
       unitType: unit.unitType,
       unitNumber: unit.unitNumber,
       bedrooms: String(unit.bedrooms),
@@ -213,11 +218,12 @@ function invoiceToRow(invoice: InvoiceRecord): DataTableRow {
   return {
     id: String(invoice.id),
     primary: invoice.invoiceNumber || `Invoice #${invoice.id}`,
-    secondary: `${invoice.tenant} • ${invoice.property} ${invoice.unit}`,
+    secondary: `${invoice.tenant} • ${invoice.property} ${invoice.unit} • ${invoice.chargeType || 'Rent'}`,
     status: invoice.status,
     meta: balance > 0 ? `${money(balance)} balance` : `${money(invoice.amountPaid)} paid`,
     formValues: {
       leaseId: String(invoice.leaseId),
+      chargeType: invoice.chargeType || 'Rent',
       periodStart: dateOnly(invoice.periodStart),
       periodEnd: dateOnly(invoice.periodEnd),
       amountDue: String(invoice.amountDue),
@@ -262,6 +268,7 @@ function payloadFor(moduleName: RentalModule, values: FormValues) {
   if (moduleName === 'units') {
     return {
       propertyId: idValue(stringValue(values, 'propertyId'), propertyIds),
+      listingType: stringValue(values, 'listingType') || 'ForRent',
       unitType: stringValue(values, 'unitType') || 'Apartment',
       unitNumber: stringValue(values, 'unitNumber'),
       bedrooms: numberValue(values, 'bedrooms'),
@@ -302,6 +309,7 @@ function payloadFor(moduleName: RentalModule, values: FormValues) {
   if (moduleName === 'invoices') {
     return {
       leaseId: idValue(stringValue(values, 'leaseId'), leaseIds),
+      chargeType: stringValue(values, 'chargeType') || 'Rent',
       periodStart: stringValue(values, 'periodStart'),
       periodEnd: stringValue(values, 'periodEnd'),
       amountDue: numberValue(values, 'amountDue'),
@@ -324,8 +332,8 @@ function payloadFor(moduleName: RentalModule, values: FormValues) {
 export const rentalModules = new Set<RentalModule>(['units', 'tenants', 'leases', 'invoices', 'payments'])
 
 export const rentalsApi = {
-  list: async (moduleName: RentalModule) => {
-    const response = await apiClient.get<RentalListResponse<unknown>>(endpoints[moduleName])
+  list: async (moduleName: RentalModule, filters?: Record<string, string | number | undefined>) => {
+    const response = await apiClient.get<RentalListResponse<unknown>>(endpoints[moduleName], { params: filters })
     const mapper = rowMapper(moduleName) as (record: unknown) => DataTableRow
     return {
       data: response.data.data.map(mapper),
@@ -346,6 +354,8 @@ export const rentalsApi = {
     return mapper(response.data)
   },
   remove: (moduleName: RentalModule, id: string | number) => apiClient.delete(`${endpoints[moduleName]}/${id}`),
+  terminateLease: (id: string | number, moveOutDate?: string) =>
+    apiClient.post(`${endpoints.leases}/${id}/terminate`, moveOutDate ? { moveOutDate } : {}),
 }
 
 export type { RentalModule }

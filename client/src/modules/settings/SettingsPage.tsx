@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Bell, Building2, ChevronLeft, ChevronRight, Cloud, CreditCard, KeyRound, Plus, ShieldCheck, SlidersHorizontal, Users } from 'lucide-react'
+import { Bell, Building2, ChevronLeft, ChevronRight, Cloud, CreditCard, KeyRound, MessageSquare, Plus, Send, ShieldCheck, SlidersHorizontal } from 'lucide-react'
 import { toast } from 'sonner'
 import { FormModal } from '../../components/FormModal'
 import { PageHeader } from '../../components/PageHeader'
 import { moduleFormConfigs } from '../../config/moduleForms'
 import type { FormConfig, FormValues } from '../../types'
-import { formWithLookups, lookupsApi, optionLabel, workflowsApi } from '../../api'
+import { apiErrorMessage, formWithLookups, lookupsApi, optionLabel, workflowsApi } from '../../api'
 import type { WorkflowRecord } from '../../api'
 import type { LookupCatalog } from '../../api/lookups'
 import { settingsApi } from './settings.api'
@@ -47,6 +47,12 @@ const setupSections = [
     icon: SlidersHorizontal,
     status: 'Pending',
     items: ['Mobile money gateway', 'Email provider', 'Accounting export'],
+  },
+  {
+    title: 'Rent reminders (SMS)',
+    icon: MessageSquare,
+    status: 'Disabled',
+    items: ['Africa\'s Talking not connected', 'Reminder days not yet configured'],
   },
 ]
 
@@ -117,6 +123,29 @@ const setupForms: Record<SetupSectionTitle, FormConfig> = {
       { name: 'isEnabled', label: 'Enabled', type: 'select', required: true, options: ['Yes', 'No'] },
     ],
   },
+  'Rent reminders (SMS)': {
+    title: 'Rent reminders (SMS)',
+    description: 'Configure when tenants are nudged to pay via Africa\'s Talking, relative to each invoice\'s due date.',
+    submitLabel: 'Save rent reminder settings',
+    fields: [
+      { name: 'enabled', label: 'Send SMS reminders', type: 'select', required: true, options: ['Yes', 'No'] },
+      { name: 'beforeDueDays', label: 'Reminder days before due date', type: 'text', required: true, placeholder: '5, 3', helpText: 'Comma-separated days before the due date, earliest first.' },
+      { name: 'overdueOffsets', label: 'Overdue reminder days', type: 'text', required: true, placeholder: '3, 7', helpText: 'Comma-separated days after the due date to send overdue nudges.' },
+      { name: 'finalWarningOffset', label: 'Final warning (days overdue)', type: 'number', required: true, min: 1 },
+      { name: 'username', label: "Africa's Talking username", type: 'text', required: true },
+      { name: 'apiKey', label: "Africa's Talking API key", type: 'password', required: true },
+      { name: 'senderId', label: 'Sender ID (optional)', type: 'text' },
+    ],
+  },
+}
+
+const testSmsFormConfig: FormConfig = {
+  title: 'Send a test SMS',
+  description: 'Sends a real message using whatever Africa\'s Talking credentials are currently saved for this organization — save your settings first if you haven\'t yet.',
+  submitLabel: 'Send test SMS',
+  fields: [
+    { name: 'phoneNumber', label: 'Phone number', type: 'tel', required: true, placeholder: '+2547...' },
+  ],
 }
 
 const settingKeys: Partial<Record<SetupSectionTitle, { key: string; group: string }>> = {
@@ -136,6 +165,12 @@ function stringSettingValue(value: unknown) {
   if (typeof value === 'boolean') return value ? 'Yes' : 'No'
   if (value === null || value === undefined) return ''
   return String(value)
+}
+
+function formatPermission(code: string) {
+  const [resource, action] = code.split(':')
+  if (!resource || !action) return code
+  return `${resource.charAt(0).toUpperCase()}${resource.slice(1)}: ${action}`
 }
 
 const notificationPageSize = 10
@@ -177,8 +212,10 @@ export function SettingsPage() {
   const [lookups, setLookups] = useState<LookupCatalog | null>(null)
   const [notifications, setNotifications] = useState<WorkflowRecord[]>([])
   const [notificationView, setNotificationView] = useState<'templates' | 'history'>('templates')
+  const [selectedRoleName, setSelectedRoleName] = useState('')
   const [templatePage, setTemplatePage] = useState(1)
   const [historyPage, setHistoryPage] = useState(1)
+  const [isTestSmsFormOpen, setIsTestSmsFormOpen] = useState(false)
 
   function loadOverview() {
     return settingsApi.overview()
@@ -224,13 +261,9 @@ export function SettingsPage() {
     }
   }, [])
 
-  const roleRows = useMemo(
-    () => overview?.roles.map((role) => [role.name, role.description || 'Access profile', `${role.permissions.length} permissions`]) || [
-      ['Super Admin', 'Full access', '31 permissions'],
-      ['Property Manager', 'Operations', '22 permissions'],
-      ['Accountant', 'Financial controls', '13 permissions'],
-    ],
-    [overview],
+  const selectedRole = useMemo(
+    () => overview?.roles.find((role) => role.name === selectedRoleName) || overview?.roles[0],
+    [overview, selectedRoleName],
   )
   const templates = useMemo(
     () => overview?.notificationTemplates.map((template) => [
@@ -283,6 +316,27 @@ export function SettingsPage() {
       }
     }
 
+    if (activeSetup === 'Rent reminders (SMS)') {
+      const setting = overview?.settings.find((candidate) => candidate.key === 'sms_reminders.config')
+      const config = valueObject(setting) as {
+        enabled?: boolean
+        beforeDueDays?: number[]
+        overdueOffsets?: number[]
+        finalWarningOffset?: number
+      }
+      const integration = overview?.integrations.find((candidate) => candidate.providerKey === 'africastalking')
+      const credentials = (integration?.configValues || {}) as { username?: string; apiKey?: string; senderId?: string }
+      return {
+        enabled: config.enabled ? 'Yes' : 'No',
+        beforeDueDays: (config.beforeDueDays || [5, 3]).join(', '),
+        overdueOffsets: (config.overdueOffsets || [3, 7]).join(', '),
+        finalWarningOffset: String(config.finalWarningOffset ?? 14),
+        username: credentials.username || '',
+        apiKey: credentials.apiKey || '',
+        senderId: credentials.senderId || '',
+      }
+    }
+
     const settingMeta = settingKeys[activeSetup]
     const setting = overview?.settings.find((candidate) => candidate.key === settingMeta?.key)
     const value = valueObject(setting)
@@ -322,6 +376,45 @@ export function SettingsPage() {
       return
     }
 
+    if (activeSetup === 'Rent reminders (SMS)') {
+      const parseDays = (value: string) => value
+        .split(',')
+        .map((item) => Number(item.trim()))
+        .filter((item) => Number.isFinite(item) && item > 0)
+      const enabled = text('enabled') === 'Yes'
+
+      Promise.all([
+        settingsApi.updateSystemSettings([{
+          key: 'sms_reminders.config',
+          group: 'sms_reminders',
+          value: {
+            enabled,
+            beforeDueDays: parseDays(text('beforeDueDays')),
+            overdueOffsets: parseDays(text('overdueOffsets')),
+            finalWarningOffset: Number(text('finalWarningOffset')) || 14,
+          },
+          valueType: 'json',
+          isSensitive: false,
+        }]),
+        settingsApi.saveIntegration({
+          providerKey: 'africastalking',
+          providerName: "Africa's Talking SMS",
+          category: 'SMS',
+          status: enabled ? 'Connected' : 'Pending',
+          isEnabled: enabled,
+          configValues: {
+            username: text('username'),
+            apiKey: text('apiKey'),
+            senderId: text('senderId'),
+          },
+        }),
+      ])
+        .then(() => loadOverview())
+        .then(() => toast.success('Rent reminder settings saved.'))
+        .catch(() => toast.error('Rent reminder settings save failed.'))
+      return
+    }
+
     const settingMeta = settingKeys[activeSetup]
     if (!settingMeta) return
 
@@ -347,28 +440,56 @@ export function SettingsPage() {
 
   const setupCards = useMemo(
     () => setupSections.map((section) => {
-      if (section.title !== 'Integrations' || !overview?.integrations.length) return section
-      const connected = overview.integrations.filter((integration) => integration.status === 'Connected').length
-      return {
-        ...section,
-        status: connected ? 'Configured' : 'Pending',
-        items: overview.integrations.slice(0, 3).map((integration) => `${integration.providerName}: ${integration.status}`),
+      if (section.title === 'Integrations' && overview?.integrations.length) {
+        const connected = overview.integrations.filter((integration) => integration.status === 'Connected').length
+        return {
+          ...section,
+          status: connected ? 'Configured' : 'Pending',
+          items: overview.integrations.slice(0, 3).map((integration) => `${integration.providerName}: ${integration.status}`),
+        }
       }
+      if (section.title === 'Rent reminders (SMS)') {
+        const setting = overview?.settings.find((candidate) => candidate.key === 'sms_reminders.config')
+        const config = valueObject(setting) as { enabled?: boolean; beforeDueDays?: number[]; overdueOffsets?: number[]; finalWarningOffset?: number }
+        const integration = overview?.integrations.find((candidate) => candidate.providerKey === 'africastalking')
+        return {
+          ...section,
+          status: config.enabled && integration?.isEnabled ? 'Active' : 'Disabled',
+          items: [
+            integration?.isEnabled ? "Africa's Talking connected" : "Africa's Talking not connected",
+            `Reminders: ${(config.beforeDueDays || [5, 3]).join('/')} days before, ${(config.overdueOffsets || [3, 7]).join('/')} days overdue, final warning at ${config.finalWarningOffset ?? 14} days`,
+          ],
+        }
+      }
+      return section
     }),
     [overview],
   )
 
+  function handleSendTestSms(values: FormValues) {
+    const phoneNumber = typeof values.phoneNumber === 'string' ? values.phoneNumber.trim() : ''
+    settingsApi.sendTestSms(phoneNumber)
+      .then(() => {
+        toast.success(`Test SMS sent to ${phoneNumber}. Your Africa's Talking connection is working.`)
+        loadOverview()
+      })
+      .catch((error) => {
+        toast.error(apiErrorMessage(error, 'Test SMS could not be sent. Check your Africa\'s Talking credentials.'))
+        loadOverview()
+      })
+  }
+
   function handleSaveUser(values: FormValues) {
-    const fullName = typeof values.fullName === 'string' ? values.fullName : 'User'
-    const email = typeof values.email === 'string' ? values.email : ''
-    const phone = typeof values.phone === 'string' ? values.phone : ''
+    const fullName = typeof values.fullName === 'string' ? values.fullName.trim() : 'User'
+    const email = typeof values.email === 'string' ? values.email.trim() : ''
+    const phone = typeof values.phone === 'string' ? values.phone.trim() : ''
     const roleName = typeof values.roleId === 'string' ? optionLabel(values.roleId) : 'Tenant'
-    const temporaryPassword = typeof values.temporaryPassword === 'string' ? values.temporaryPassword : undefined
+    const temporaryPassword = typeof values.temporaryPassword === 'string' ? values.temporaryPassword.trim() : undefined
 
     settingsApi.createUser({ fullName, email, phone, roleName, temporaryPassword })
       .then(({ data }) => {
         setOverview((current) => current ? { ...current, users: [data, ...current.users] } : current)
-        toast.success(`${fullName} user setup saved.`)
+        toast.success(`${fullName} can now sign in with ${email} and the password you set. Share it with them directly.`)
       })
       .catch(() => toast.error('User setup failed. Check whether the email already exists.'))
   }
@@ -401,13 +522,24 @@ export function SettingsPage() {
             <ul>
               {items.map((item) => <li key={item}>{item}</li>)}
             </ul>
-            <button
-              className="text-button settings-card-action"
-              onClick={() => setActiveSetup(title)}
-              type="button"
-            >
-              Configure
-            </button>
+            <div className="settings-card-actions">
+              <button
+                className="text-button settings-card-action"
+                onClick={() => setActiveSetup(title)}
+                type="button"
+              >
+                Configure
+              </button>
+              {title === 'Rent reminders (SMS)' ? (
+                <button
+                  className="text-button settings-card-action"
+                  onClick={() => setIsTestSmsFormOpen(true)}
+                  type="button"
+                >
+                  <Send size={14} /> Send test SMS
+                </button>
+              ) : null}
+            </div>
           </article>
         ))}
       </section>
@@ -417,18 +549,40 @@ export function SettingsPage() {
           <div className="panel-heading">
             <div>
               <h2>Roles and permissions</h2>
-              <p>Seeded access levels controlling each module.</p>
+              <p>Pick a role to see exactly what it can access.</p>
             </div>
           </div>
-          <div className="settings-list">
-            {roleRows.map(([role, scope, permissions]) => (
-              <div className="settings-list-row" key={role}>
-                <Users size={18} />
-                <div><strong>{role}</strong><span>{scope}</span></div>
-                <small>{permissions}</small>
-              </div>
-            ))}
-          </div>
+
+          {overview?.roles.length ? (
+            <>
+              <label className="role-permission-picker">
+                Role
+                <select
+                  value={selectedRole?.name || ''}
+                  onChange={(event) => setSelectedRoleName(event.target.value)}
+                >
+                  {overview.roles.map((role) => (
+                    <option key={role.name} value={role.name}>{role.name}</option>
+                  ))}
+                </select>
+              </label>
+
+              {selectedRole ? (
+                <>
+                  <p className="role-permission-summary">
+                    {selectedRole.description || 'Access profile'} &middot; {selectedRole.permissions.length} permission{selectedRole.permissions.length === 1 ? '' : 's'}
+                  </p>
+                  <div className="permission-pill-grid">
+                    {selectedRole.permissions.map((permission) => (
+                      <span className="permission-pill" key={permission}>{formatPermission(permission)}</span>
+                    ))}
+                  </div>
+                </>
+              ) : null}
+            </>
+          ) : (
+            <p className="api-status">No roles configured yet.</p>
+          )}
         </div>
 
         <div className="panel notification-center">
@@ -505,6 +659,12 @@ export function SettingsPage() {
           onSubmit={handleSaveSetup}
         />
       ) : null}
+      <FormModal
+        config={testSmsFormConfig}
+        isOpen={isTestSmsFormOpen}
+        onClose={() => setIsTestSmsFormOpen(false)}
+        onSubmit={handleSendTestSms}
+      />
     </>
   )
 }

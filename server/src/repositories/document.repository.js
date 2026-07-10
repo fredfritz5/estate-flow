@@ -16,9 +16,13 @@ function mapDocument(row) {
   }
 }
 
-export async function listDocuments(filters = {}) {
+export async function listDocuments(organizationId, filters = {}) {
   const where = []
   const params = []
+  if (organizationId != null) {
+    where.push('organization_id = ?')
+    params.push(organizationId)
+  }
   if (filters.entityType) {
     where.push('entity_type = ?')
     params.push(filters.entityType)
@@ -39,26 +43,32 @@ export async function listDocuments(filters = {}) {
   return rows.map(mapDocument)
 }
 
-export async function findDocumentById(id) {
-  const [rows] = await db.execute('SELECT * FROM documents WHERE id = ? LIMIT 1', [id])
+export async function findDocumentById(organizationId, id) {
+  const where = organizationId != null ? 'AND organization_id = ?' : ''
+  const params = organizationId != null ? [id, organizationId] : [id]
+  const [rows] = await db.execute(`SELECT * FROM documents WHERE id = ? ${where} LIMIT 1`, params)
   return rows[0] ? mapDocument(rows[0]) : null
 }
 
-export async function createDocument(document, connection = db) {
+export async function createDocument(organizationId, document, connection = db) {
+  const orgClause = organizationId != null ? 'AND organization_id = ?' : ''
   const [versionRows] = await connection.execute(
     `SELECT COALESCE(MAX(version_number), 0) + 1 AS next_version
      FROM documents
-     WHERE entity_type = ? AND entity_id = ? AND file_name = ?`,
-    [document.entityType, String(document.entityId), document.fileName],
+     WHERE entity_type = ? AND entity_id = ? AND file_name = ? ${orgClause}`,
+    organizationId != null
+      ? [document.entityType, String(document.entityId), document.fileName, organizationId]
+      : [document.entityType, String(document.entityId), document.fileName],
   )
   const versionNumber = versionRows[0].next_version || 1
 
   const [result] = await connection.execute(
     `INSERT INTO documents
-      (entity_type, entity_id, file_name, storage_path, public_url, mime_type,
+      (organization_id, entity_type, entity_id, file_name, storage_path, public_url, mime_type,
        size_bytes, version_number, uploaded_by_user_id)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
+      organizationId,
       document.entityType,
       String(document.entityId),
       document.fileName,
@@ -79,13 +89,15 @@ export async function createDocument(document, connection = db) {
   }
 }
 
-export async function deleteDocument(id) {
+export async function deleteDocument(organizationId, id) {
+  const where = organizationId != null ? 'AND organization_id = ?' : ''
+  const params = organizationId != null ? [id, organizationId] : [id]
   const [rows] = await db.execute(
-    'SELECT storage_path FROM documents WHERE id = ? LIMIT 1',
-    [id],
+    `SELECT storage_path FROM documents WHERE id = ? ${where} LIMIT 1`,
+    params,
   )
   if (!rows[0]) return null
 
-  const [result] = await db.execute('DELETE FROM documents WHERE id = ?', [id])
+  const [result] = await db.execute(`DELETE FROM documents WHERE id = ? ${where}`, params)
   return result.affectedRows ? rows[0].storage_path : null
 }

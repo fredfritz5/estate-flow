@@ -5,11 +5,12 @@ import { AlertTriangle, Trash2, X } from 'lucide-react'
 type ConfirmModalProps = {
   itemName: string
   isOpen: boolean
+  warning?: string
   onCancel: () => void
   onConfirm: () => void
 }
 
-export function ConfirmModal({ itemName, isOpen, onCancel, onConfirm }: ConfirmModalProps) {
+export function ConfirmModal({ itemName, isOpen, warning, onCancel, onConfirm }: ConfirmModalProps) {
   const titleId = useId()
   const cancelButtonRef = useRef<HTMLButtonElement>(null)
 
@@ -48,6 +49,7 @@ export function ConfirmModal({ itemName, isOpen, onCancel, onConfirm }: ConfirmM
           <div>
             <h2 id={titleId}>Delete record?</h2>
             <p>This permanently removes <strong>{itemName}</strong> from this table.</p>
+            {warning ? <p className="confirm-modal-warning">{warning}</p> : null}
           </div>
           <button aria-label="Close confirmation" className="icon-button" onClick={onCancel} title="Close" type="button">
             <X size={19} />

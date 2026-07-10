@@ -134,34 +134,40 @@ async function attachPortfolio(owners) {
   })
 }
 
-export async function listOwners() {
+export async function listOwners(organizationId) {
+  const where = organizationId != null ? 'WHERE o.organization_id = ?' : ''
+  const params = organizationId != null ? [organizationId] : []
   const [rows] = await db.query(`
     ${ownerSelect}
+    ${where}
     GROUP BY o.id
     ORDER BY o.created_at DESC, o.id DESC
-  `)
+  `, params)
   return attachPortfolio(rows.map(mapOwner))
 }
 
-export async function findOwnerById(id) {
+export async function findOwnerById(organizationId, id) {
+  const where = organizationId != null ? 'AND o.organization_id = ?' : ''
+  const params = organizationId != null ? [id, organizationId] : [id]
   const [rows] = await db.execute(`
     ${ownerSelect}
-    WHERE o.id = ?
+    WHERE o.id = ? ${where}
     GROUP BY o.id
     LIMIT 1
-  `, [id])
+  `, params)
   if (!rows[0]) return null
   const [owner] = await attachPortfolio([mapOwner(rows[0])])
   return owner
 }
 
-export async function createOwner(owner) {
+export async function createOwner(organizationId, owner) {
   const [result] = await db.execute(
     `INSERT INTO owners
-      (full_name, email, phone, kra_pin, id_number, bank_account_number,
+      (organization_id, full_name, email, phone, kra_pin, id_number, bank_account_number,
        management_fee_type, management_fee_value, user_id, is_active)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
+      organizationId,
       owner.fullName,
       owner.email || null,
       owner.phone || null,
@@ -174,33 +180,38 @@ export async function createOwner(owner) {
       owner.isActive === false ? 0 : 1,
     ],
   )
-  return findOwnerById(result.insertId)
+  return findOwnerById(organizationId, result.insertId)
 }
 
-export async function updateOwner(id, owner) {
+export async function updateOwner(organizationId, id, owner) {
+  const where = organizationId != null ? 'AND organization_id = ?' : ''
+  const params = [
+    owner.fullName,
+    owner.email || null,
+    owner.phone || null,
+    owner.kraPin || null,
+    owner.idNumber || null,
+    owner.bankAccountNumber || null,
+    owner.managementFeeType || 'Percentage',
+    owner.managementFeeValue || 0,
+    owner.userId || null,
+    owner.isActive === false ? 0 : 1,
+    id,
+  ]
+  if (organizationId != null) params.push(organizationId)
   const [result] = await db.execute(
     `UPDATE owners SET
       full_name = ?, email = ?, phone = ?, kra_pin = ?, id_number = ?, bank_account_number = ?,
       management_fee_type = ?, management_fee_value = ?, user_id = ?, is_active = ?
-     WHERE id = ?`,
-    [
-      owner.fullName,
-      owner.email || null,
-      owner.phone || null,
-      owner.kraPin || null,
-      owner.idNumber || null,
-      owner.bankAccountNumber || null,
-      owner.managementFeeType || 'Percentage',
-      owner.managementFeeValue || 0,
-      owner.userId || null,
-      owner.isActive === false ? 0 : 1,
-      id,
-    ],
+     WHERE id = ? ${where}`,
+    params,
   )
-  return result.affectedRows ? findOwnerById(id) : null
+  return result.affectedRows ? findOwnerById(organizationId, id) : null
 }
 
-export async function deleteOwner(id) {
-  const [result] = await db.execute('DELETE FROM owners WHERE id = ?', [id])
+export async function deleteOwner(organizationId, id) {
+  const where = organizationId != null ? 'AND organization_id = ?' : ''
+  const params = organizationId != null ? [id, organizationId] : [id]
+  const [result] = await db.execute(`DELETE FROM owners WHERE id = ? ${where}`, params)
   return result.affectedRows > 0
 }

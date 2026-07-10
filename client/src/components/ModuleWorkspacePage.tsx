@@ -7,8 +7,10 @@ import { DataTable } from './DataTable'
 import { ConfirmModal } from './ConfirmModal'
 import { RecordDetailModal } from './RecordDetailModal'
 import { WorkflowPanel } from './WorkflowPanel'
-import type { DataTableRow, FormValues, ModulePageConfig } from '../types'
+import type { DataTableRow, FormValues, ModulePageConfig, User } from '../types'
+import { hasPermission } from '../auth/permissions'
 import {
+  apiErrorMessage,
   formWithLookups,
   lookupsApi,
   modulesApi,
@@ -104,14 +106,27 @@ function uploadLinkedFiles(moduleName: string, values: FormValues, row: DataTabl
   })
 }
 
-export function ModuleWorkspacePage({ page, currentUserName }: { page: ModulePageConfig; currentUserName?: string }) {
+export function ModuleWorkspacePage({
+  page,
+  currentUserName,
+  filters,
+  onRowClick,
+  user,
+}: {
+  page: ModulePageConfig
+  currentUserName?: string
+  filters?: Record<string, string | number | undefined>
+  onRowClick?: (row: DataTableRow) => void
+  user?: User | null
+}) {
+  const canDelete = hasPermission(user ?? null, 'data:delete')
   const Icon = page.icon
   const [isFormOpen, setIsFormOpen] = useState(false)
   const [editingRow, setEditingRow] = useState<DataTableRow | null>(null)
   const [pendingDelete, setPendingDelete] = useState<DataTableRow | null>(null)
   const [viewingRow, setViewingRow] = useState<DataTableRow | null>(null)
   const [payingInvoice, setPayingInvoice] = useState<DataTableRow | null>(null)
-  const [rows, setRows] = useState(page.rows)
+  const [rows, setRows] = useState<DataTableRow[]>([])
   const [lookups, setLookups] = useState<LookupCatalog | null>(null)
   const [apiError, setApiError] = useState('')
   const [isLoading, setIsLoading] = useState(true)
@@ -161,12 +176,14 @@ export function ModuleWorkspacePage({ page, currentUserName }: { page: ModulePag
       }
     : {}
 
+  const filtersKey = filters ? JSON.stringify(filters) : ''
+
   useEffect(() => {
     let active = true
     const request = isOwnersModule
       ? ownersTableApi.list()
       : isRentalModule
-        ? rentalsApi.list(moduleName as RentalModule)
+        ? rentalsApi.list(moduleName as RentalModule, filters)
         : isRealModule
           ? modulesApi.list(moduleName as RealModule)
           : Promise.reject(new Error(`No real API is configured for ${moduleName}.`))
@@ -190,7 +207,8 @@ export function ModuleWorkspacePage({ page, currentUserName }: { page: ModulePag
     return () => {
       active = false
     }
-  }, [isOwnersModule, isRealModule, isRentalModule, moduleName, page.title])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOwnersModule, isRealModule, isRentalModule, moduleName, page.title, filtersKey])
 
   useEffect(() => {
     let active = true
@@ -256,19 +274,6 @@ export function ModuleWorkspacePage({ page, currentUserName }: { page: ModulePag
         }
       />
 
-      <section className="module-stats" aria-label={`${page.title} metrics`}>
-        {page.stats.map(([label, value, helper]) => (
-          <article className="metric-card" key={label}>
-            <div className="metric-icon">
-              <Icon size={21} />
-            </div>
-            <span>{label}</span>
-            <strong>{value}</strong>
-            <small>{helper}</small>
-          </article>
-        ))}
-      </section>
-
       <section className="module-page-grid">
         <div className="panel module-table-panel">
           <div className="panel-heading">
@@ -285,19 +290,19 @@ export function ModuleWorkspacePage({ page, currentUserName }: { page: ModulePag
           {isLoading ? <p className="api-status">Loading records...</p> : null}
           <DataTable
             rows={isLoading ? [] : rows}
-            onDelete={handleDelete}
+            onDelete={canDelete ? handleDelete : undefined}
             onEdit={(row) => {
               setEditingRow(row)
               setIsFormOpen(true)
             }}
             onPay={moduleName === 'invoices' ? setPayingInvoice : undefined}
             onPrint={printableModuleNames.has(moduleName) ? printRow : undefined}
-            onView={setViewingRow}
+            onView={onRowClick || setViewingRow}
           />
         </div>
       </section>
 
-      <WorkflowPanel moduleName={moduleName} />
+      <WorkflowPanel moduleName={moduleName} user={user} />
 
       <FormModal
         config={formConfig}
@@ -395,10 +400,11 @@ export function ModuleWorkspacePage({ page, currentUserName }: { page: ModulePag
                   : isRealModule
                     ? modulesApi.remove(moduleName as RealModule, pendingDelete.id)
                     : Promise.reject(new Error(`No real API is configured for ${moduleName}.`))
-              request.catch(() => {
+              request.catch((error) => {
+                const message = apiErrorMessage(error, 'Delete failed. The record was restored.')
                 setRows((current) => [pendingDelete, ...current])
-                setApiError('Delete failed. The record was restored.')
-                toast.error('Delete failed. The record was restored.')
+                setApiError(message)
+                toast.error(message)
               })
               request.then(() => toast.success(`${pendingDelete.primary} deleted.`))
             }

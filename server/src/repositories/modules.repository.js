@@ -1,4 +1,5 @@
 import { db } from '../config/database.js'
+import { refreshUnitAvailability } from './rental.repository.js'
 
 function numberValue(value) {
   return value === null || value === undefined ? 0 : Number(value)
@@ -38,24 +39,29 @@ function mapSalesLead(row) {
   }
 }
 
-export async function listSalesLeads() {
-  const [rows] = await db.query(
+export async function listSalesLeads(organizationId) {
+  const where = organizationId != null ? 'WHERE sl.organization_id = ?' : ''
+  const params = organizationId != null ? [organizationId] : []
+  const [rows] = await db.execute(
     `SELECT sl.*, CONCAT(p.title, ' ', u.unit_number) AS unit_label, usr.full_name AS assigned_agent
      FROM sales_leads sl
      LEFT JOIN units u ON u.id = sl.preferred_unit_id
      LEFT JOIN properties p ON p.id = u.property_id
      LEFT JOIN users usr ON usr.id = sl.assigned_user_id
+     ${where}
      ORDER BY sl.created_at DESC, sl.id DESC`,
+    params,
   )
   return rows.map(mapSalesLead)
 }
 
-export async function createSalesLead(payload) {
+export async function createSalesLead(organizationId, payload) {
   const [result] = await db.execute(
     `INSERT INTO sales_leads
-      (full_name, email, phone, source, preferred_unit_id, budget_amount, stage, assigned_user_id, notes)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      (organization_id, full_name, email, phone, source, preferred_unit_id, budget_amount, stage, assigned_user_id, notes)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
+      organizationId,
       payload.fullName,
       nullable(payload.email),
       payload.phone,
@@ -67,32 +73,30 @@ export async function createSalesLead(payload) {
       nullable(payload.notes),
     ],
   )
-  return (await listSalesLeads()).find((row) => row.id === result.insertId)
+  return (await listSalesLeads(organizationId)).find((row) => row.id === result.insertId)
 }
 
-export async function updateSalesLead(id, payload) {
+export async function updateSalesLead(organizationId, id, payload) {
+  const where = organizationId != null ? 'AND organization_id = ?' : ''
+  const params = [
+    payload.fullName, nullable(payload.email), payload.phone, nullable(payload.source),
+    numericId(payload.unitId), payload.budget || 0, payload.stage || 'New',
+    stringId(payload.assignedAgentId), nullable(payload.notes), id,
+  ]
+  if (organizationId != null) params.push(organizationId)
   const [result] = await db.execute(
     `UPDATE sales_leads SET full_name = ?, email = ?, phone = ?, source = ?, preferred_unit_id = ?,
       budget_amount = ?, stage = ?, assigned_user_id = ?, notes = ?
-     WHERE id = ?`,
-    [
-      payload.fullName,
-      nullable(payload.email),
-      payload.phone,
-      nullable(payload.source),
-      numericId(payload.unitId),
-      payload.budget || 0,
-      payload.stage || 'New',
-      stringId(payload.assignedAgentId),
-      nullable(payload.notes),
-      id,
-    ],
+     WHERE id = ? ${where}`,
+    params,
   )
-  return result.affectedRows ? (await listSalesLeads()).find((row) => row.id === Number(id)) : null
+  return result.affectedRows ? (await listSalesLeads(organizationId)).find((row) => row.id === Number(id)) : null
 }
 
-export async function deleteSalesLead(id) {
-  const [result] = await db.execute('DELETE FROM sales_leads WHERE id = ?', [id])
+export async function deleteSalesLead(organizationId, id) {
+  const where = organizationId != null ? 'AND organization_id = ?' : ''
+  const params = organizationId != null ? [id, organizationId] : [id]
+  const [result] = await db.execute(`DELETE FROM sales_leads WHERE id = ? ${where}`, params)
   return result.affectedRows > 0
 }
 
@@ -110,28 +114,44 @@ function mapReservation(row) {
   }
 }
 
-export async function listSalesReservations(connection = db) {
+export async function listSalesReservations(organizationId, filters = {}, connection = db) {
+  const where = []
+  const params = []
+  if (organizationId != null) {
+    where.push('sr.organization_id = ?')
+    params.push(organizationId)
+  }
+  if (filters.unitId) {
+    where.push('sr.unit_id = ?')
+    params.push(filters.unitId)
+  }
   const [rows] = await connection.query(
     `SELECT sr.*, sl.full_name AS lead_name, CONCAT(p.title, ' ', u.unit_number) AS unit_label
      FROM sales_reservations sr
      JOIN units u ON u.id = sr.unit_id
      JOIN properties p ON p.id = u.property_id
      LEFT JOIN sales_leads sl ON sl.id = sr.lead_id
+     ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
      ORDER BY sr.created_at DESC, sr.id DESC`,
+    params,
   )
   return rows.map(mapReservation)
 }
 
-export async function createSalesReservation(payload, userId) {
+export async function createSalesReservation(organizationId, payload, userId) {
   const connection = await db.getConnection()
   try {
     await connection.beginTransaction()
     const unitId = numericId(payload.unitId)
+    const unitOrgClause = organizationId != null ? 'AND organization_id = ?' : ''
     const [unitRows] = await connection.execute(
-      'SELECT availability_status, is_active FROM units WHERE id = ? FOR UPDATE',
-      [unitId],
+      `SELECT availability_status, is_active, listing_type FROM units WHERE id = ? ${unitOrgClause} FOR UPDATE`,
+      organizationId != null ? [unitId, organizationId] : [unitId],
     )
     if (!unitRows[0]) throw Object.assign(new Error('Unit not found.'), { status: 404 })
+    if (unitRows[0].listing_type !== 'ForSale') {
+      throw Object.assign(new Error('Selected unit is not listed for sale.'), { status: 400 })
+    }
     if (!unitRows[0].is_active || !['Vacant', 'Reserved'].includes(unitRows[0].availability_status)) {
       throw Object.assign(new Error('Only an active vacant unit can be reserved.'), { status: 409 })
     }
@@ -143,15 +163,15 @@ export async function createSalesReservation(payload, userId) {
     if (activeRows.length) throw Object.assign(new Error('This unit already has an active reservation.'), { status: 409 })
     const [result] = await connection.execute(
       `INSERT INTO sales_reservations
-        (lead_id, unit_id, reservation_amount, reserved_until, status, created_by_user_id)
-       VALUES (?, ?, ?, ?, ?, ?)`,
-      [numericId(payload.leadId), unitId, numberValue(payload.reservationAmount), payload.reservedUntil, payload.status || 'Active', userId || null],
+        (organization_id, lead_id, unit_id, reservation_amount, reserved_until, status, created_by_user_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      [organizationId, numericId(payload.leadId), unitId, numberValue(payload.reservationAmount), payload.reservedUntil, payload.status || 'Active', userId || null],
     )
     if ((payload.status || 'Active') === 'Active') {
       await connection.execute(`UPDATE units SET availability_status = 'Reserved' WHERE id = ?`, [unitId])
     }
     await connection.commit()
-    return (await listSalesReservations()).find((row) => row.id === result.insertId)
+    return (await listSalesReservations(organizationId)).find((row) => row.id === result.insertId)
   } catch (error) {
     await connection.rollback()
     throw error
@@ -160,11 +180,15 @@ export async function createSalesReservation(payload, userId) {
   }
 }
 
-export async function updateSalesReservation(id, payload) {
+export async function updateSalesReservation(organizationId, id, payload) {
   const connection = await db.getConnection()
   try {
     await connection.beginTransaction()
-    const [currentRows] = await connection.execute('SELECT unit_id FROM sales_reservations WHERE id = ? FOR UPDATE', [id])
+    const orgClause = organizationId != null ? 'AND organization_id = ?' : ''
+    const [currentRows] = await connection.execute(
+      `SELECT unit_id FROM sales_reservations WHERE id = ? ${orgClause} FOR UPDATE`,
+      organizationId != null ? [id, organizationId] : [id],
+    )
     if (!currentRows[0]) {
       await connection.rollback()
       return null
@@ -174,10 +198,10 @@ export async function updateSalesReservation(id, payload) {
       `UPDATE sales_reservations SET lead_id = ?, unit_id = ?, reservation_amount = ?, reserved_until = ?, status = ? WHERE id = ?`,
       [numericId(payload.leadId), unitId, numberValue(payload.reservationAmount), payload.reservedUntil, payload.status || 'Active', id],
     )
-    await refreshUnitCommercialStatus(currentRows[0].unit_id, connection)
-    await refreshUnitCommercialStatus(unitId, connection)
+    await refreshUnitAvailability(currentRows[0].unit_id, connection)
+    await refreshUnitAvailability(unitId, connection)
     await connection.commit()
-    return (await listSalesReservations()).find((row) => row.id === Number(id))
+    return (await listSalesReservations(organizationId)).find((row) => row.id === Number(id))
   } catch (error) {
     await connection.rollback()
     throw error
@@ -186,14 +210,18 @@ export async function updateSalesReservation(id, payload) {
   }
 }
 
-export async function deleteSalesReservation(id) {
+export async function deleteSalesReservation(organizationId, id) {
   const connection = await db.getConnection()
   try {
     await connection.beginTransaction()
-    const [rows] = await connection.execute('SELECT unit_id FROM sales_reservations WHERE id = ? FOR UPDATE', [id])
+    const orgClause = organizationId != null ? 'AND organization_id = ?' : ''
+    const [rows] = await connection.execute(
+      `SELECT unit_id FROM sales_reservations WHERE id = ? ${orgClause} FOR UPDATE`,
+      organizationId != null ? [id, organizationId] : [id],
+    )
     if (!rows[0]) return false
     await connection.execute('DELETE FROM sales_reservations WHERE id = ?', [id])
-    await refreshUnitCommercialStatus(rows[0].unit_id, connection)
+    await refreshUnitAvailability(rows[0].unit_id, connection)
     await connection.commit()
     return true
   } catch (error) {
@@ -222,45 +250,59 @@ function mapSale(row) {
   }
 }
 
-export async function listSales(connection = db) {
+export async function listSales(organizationId, filters = {}, connection = db) {
+  const where = []
+  const params = []
+  if (organizationId != null) {
+    where.push('s.organization_id = ?')
+    params.push(organizationId)
+  }
+  if (filters.unitId) {
+    where.push('s.unit_id = ?')
+    params.push(filters.unitId)
+  }
   const [rows] = await connection.query(
     `SELECT s.*, CONCAT(p.title, ' ', u.unit_number) AS unit_label, usr.full_name AS agent_name
      FROM sales s
      JOIN units u ON u.id = s.unit_id
      JOIN properties p ON p.id = u.property_id
      LEFT JOIN users usr ON usr.id = s.agent_user_id
+     ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
      ORDER BY s.created_at DESC, s.id DESC`,
+    params,
   )
   return rows.map(mapSale)
 }
 
-async function refreshUnitCommercialStatus(unitId, connection) {
-  if (!unitId) return
-  const [[leaseRows], [reservationRows]] = await Promise.all([
-    connection.execute(`SELECT id FROM leases WHERE unit_id = ? AND status IN ('Active', 'Renewed') LIMIT 1`, [unitId]),
-    connection.execute(`SELECT id FROM sales_reservations WHERE unit_id = ? AND status = 'Active' AND reserved_until >= CURRENT_DATE LIMIT 1`, [unitId]),
-  ])
-  const status = leaseRows.length ? 'Occupied' : (reservationRows.length ? 'Reserved' : 'Vacant')
-  await connection.execute('UPDATE units SET availability_status = ? WHERE id = ? AND is_active = 1', [status, unitId])
-}
-
-export async function createSale(payload) {
+export async function createSale(organizationId, payload) {
   const connection = await db.getConnection()
   try {
     await connection.beginTransaction()
     const reservationId = numericId(payload.reservationId)
     let unitId = numericId(payload.unitId)
+    const orgClause = organizationId != null ? 'AND organization_id = ?' : ''
     if (reservationId) {
-      const [rows] = await connection.execute('SELECT unit_id FROM sales_reservations WHERE id = ? FOR UPDATE', [reservationId])
+      const [rows] = await connection.execute(
+        `SELECT unit_id FROM sales_reservations WHERE id = ? ${orgClause} FOR UPDATE`,
+        organizationId != null ? [reservationId, organizationId] : [reservationId],
+      )
       if (!rows[0]) throw Object.assign(new Error('Reservation not found.'), { status: 404 })
       unitId = rows[0].unit_id
     }
+    const [unitRows] = await connection.execute(
+      `SELECT listing_type FROM units WHERE id = ? ${orgClause} FOR UPDATE`,
+      organizationId != null ? [unitId, organizationId] : [unitId],
+    )
+    if (!unitRows[0]) throw Object.assign(new Error('Unit not found.'), { status: 404 })
+    if (unitRows[0].listing_type !== 'ForSale') {
+      throw Object.assign(new Error('Selected unit is not listed for sale.'), { status: 400 })
+    }
     const [result] = await connection.execute(
       `INSERT INTO sales
-        (reservation_id, unit_id, buyer_name, buyer_email, buyer_phone, sale_amount,
+        (organization_id, reservation_id, unit_id, buyer_name, buyer_email, buyer_phone, sale_amount,
          commission_amount, agent_user_id, status, closed_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [reservationId, unitId, payload.buyerName, nullable(payload.buyerEmail), nullable(payload.buyerPhone), numberValue(payload.saleAmount), numberValue(payload.commissionAmount), stringId(payload.agentUserId), payload.status || 'Draft', payload.status === 'Completed' ? new Date() : nullable(payload.closedAt)],
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [organizationId, reservationId, unitId, payload.buyerName, nullable(payload.buyerEmail), nullable(payload.buyerPhone), numberValue(payload.saleAmount), numberValue(payload.commissionAmount), stringId(payload.agentUserId), payload.status || 'Draft', payload.status === 'Completed' ? new Date() : nullable(payload.closedAt)],
     )
     if (reservationId) {
       await connection.execute(`UPDATE sales_reservations SET status = 'Converted' WHERE id = ?`, [reservationId])
@@ -271,7 +313,7 @@ export async function createSale(payload) {
       await connection.execute(`UPDATE units SET availability_status = 'Reserved' WHERE id = ?`, [unitId])
     }
     await connection.commit()
-    return (await listSales()).find((row) => row.id === result.insertId)
+    return (await listSales(organizationId)).find((row) => row.id === result.insertId)
   } catch (error) {
     await connection.rollback()
     throw error
@@ -280,11 +322,15 @@ export async function createSale(payload) {
   }
 }
 
-export async function updateSale(id, payload) {
+export async function updateSale(organizationId, id, payload) {
   const connection = await db.getConnection()
   try {
     await connection.beginTransaction()
-    const [rows] = await connection.execute('SELECT unit_id FROM sales WHERE id = ? FOR UPDATE', [id])
+    const orgClause = organizationId != null ? 'AND organization_id = ?' : ''
+    const [rows] = await connection.execute(
+      `SELECT unit_id FROM sales WHERE id = ? ${orgClause} FOR UPDATE`,
+      organizationId != null ? [id, organizationId] : [id],
+    )
     if (!rows[0]) {
       await connection.rollback()
       return null
@@ -296,9 +342,9 @@ export async function updateSale(id, payload) {
       [payload.buyerName, nullable(payload.buyerEmail), nullable(payload.buyerPhone), numberValue(payload.saleAmount), numberValue(payload.commissionAmount), stringId(payload.agentUserId), status, status === 'Completed' ? (payload.closedAt || new Date()) : nullable(payload.closedAt), id],
     )
     await connection.execute('UPDATE units SET is_active = ? WHERE id = ?', [status === 'Completed' ? 0 : 1, rows[0].unit_id])
-    if (status !== 'Completed') await refreshUnitCommercialStatus(rows[0].unit_id, connection)
+    if (status !== 'Completed') await refreshUnitAvailability(rows[0].unit_id, connection)
     await connection.commit()
-    return (await listSales()).find((row) => row.id === Number(id))
+    return (await listSales(organizationId)).find((row) => row.id === Number(id))
   } catch (error) {
     await connection.rollback()
     throw error
@@ -307,11 +353,15 @@ export async function updateSale(id, payload) {
   }
 }
 
-export async function deleteSale(id) {
+export async function deleteSale(organizationId, id) {
   const connection = await db.getConnection()
   try {
     await connection.beginTransaction()
-    const [rows] = await connection.execute('SELECT unit_id, reservation_id FROM sales WHERE id = ? FOR UPDATE', [id])
+    const orgClause = organizationId != null ? 'AND organization_id = ?' : ''
+    const [rows] = await connection.execute(
+      `SELECT unit_id, reservation_id FROM sales WHERE id = ? ${orgClause} FOR UPDATE`,
+      organizationId != null ? [id, organizationId] : [id],
+    )
     if (!rows[0]) {
       await connection.rollback()
       return false
@@ -325,7 +375,7 @@ export async function deleteSale(id) {
       )
     }
     await connection.execute('UPDATE units SET is_active = 1 WHERE id = ?', [rows[0].unit_id])
-    await refreshUnitCommercialStatus(rows[0].unit_id, connection)
+    await refreshUnitAvailability(rows[0].unit_id, connection)
     await connection.commit()
     return true
   } catch (error) {
@@ -336,11 +386,11 @@ export async function deleteSale(id) {
   }
 }
 
-export async function convertReservationToSale(id, payload) {
-  const reservations = await listSalesReservations()
+export async function convertReservationToSale(organizationId, id, payload) {
+  const reservations = await listSalesReservations(organizationId)
   const reservation = reservations.find((row) => row.id === Number(id))
   if (!reservation) return null
-  return createSale({
+  return createSale(organizationId, {
     ...payload,
     reservationId: id,
     unitId: reservation.unitId,
@@ -365,22 +415,27 @@ function mapLedger(row) {
   }
 }
 
-export async function listLedgerTransactions() {
-  const [rows] = await db.query(
+export async function listLedgerTransactions(organizationId) {
+  const where = organizationId != null ? 'WHERE lt.organization_id = ?' : ''
+  const params = organizationId != null ? [organizationId] : []
+  const [rows] = await db.execute(
     `SELECT lt.*, p.title AS property_title
      FROM ledger_transactions lt
      LEFT JOIN properties p ON p.id = lt.property_id
+     ${where}
      ORDER BY lt.created_at DESC, lt.id DESC`,
+    params,
   )
   return rows.map(mapLedger)
 }
 
-export async function createLedgerTransaction(payload) {
+export async function createLedgerTransaction(organizationId, payload) {
   const [result] = await db.execute(
     `INSERT INTO ledger_transactions
-      (entry_date, account_code, debit_amount, credit_amount, property_id, source_type, source_id, memo)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      (organization_id, entry_date, account_code, debit_amount, credit_amount, property_id, source_type, source_id, memo)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
+      organizationId,
       payload.entryDate,
       payload.accountCode,
       payload.debitAmount || 0,
@@ -391,44 +446,51 @@ export async function createLedgerTransaction(payload) {
       payload.memo,
     ],
   )
-  return (await listLedgerTransactions()).find((row) => row.id === result.insertId)
+  return (await listLedgerTransactions(organizationId)).find((row) => row.id === result.insertId)
 }
 
-export async function updateLedgerTransaction(id, payload) {
-  const [currentRows] = await db.execute('SELECT journal_batch_id FROM ledger_transactions WHERE id = ? LIMIT 1', [id])
+export async function updateLedgerTransaction(organizationId, id, payload) {
+  const orgClause = organizationId != null ? 'AND organization_id = ?' : ''
+  const [currentRows] = await db.execute(
+    `SELECT journal_batch_id FROM ledger_transactions WHERE id = ? ${orgClause} LIMIT 1`,
+    organizationId != null ? [id, organizationId] : [id],
+  )
   if (currentRows[0]?.journal_batch_id) {
     throw Object.assign(new Error('Generated journal entries must be corrected through their source transaction.'), { status: 409 })
   }
+  const where = organizationId != null ? 'AND organization_id = ?' : ''
+  const params = [
+    payload.entryDate, payload.accountCode, payload.debitAmount || 0, payload.creditAmount || 0,
+    stringId(payload.propertyId), payload.sourceType || 'JournalEntry', nullable(payload.sourceId), payload.memo, id,
+  ]
+  if (organizationId != null) params.push(organizationId)
   const [result] = await db.execute(
     `UPDATE ledger_transactions SET entry_date = ?, account_code = ?, debit_amount = ?, credit_amount = ?,
       property_id = ?, source_type = ?, source_id = ?, memo = ?
-     WHERE id = ?`,
-    [
-      payload.entryDate,
-      payload.accountCode,
-      payload.debitAmount || 0,
-      payload.creditAmount || 0,
-      stringId(payload.propertyId),
-      payload.sourceType || 'JournalEntry',
-      nullable(payload.sourceId),
-      payload.memo,
-      id,
-    ],
+     WHERE id = ? ${where}`,
+    params,
   )
-  return result.affectedRows ? (await listLedgerTransactions()).find((row) => row.id === Number(id)) : null
+  return result.affectedRows ? (await listLedgerTransactions(organizationId)).find((row) => row.id === Number(id)) : null
 }
 
-export async function deleteLedgerTransaction(id) {
-  const [currentRows] = await db.execute('SELECT journal_batch_id FROM ledger_transactions WHERE id = ? LIMIT 1', [id])
+export async function deleteLedgerTransaction(organizationId, id) {
+  const orgClause = organizationId != null ? 'AND organization_id = ?' : ''
+  const [currentRows] = await db.execute(
+    `SELECT journal_batch_id FROM ledger_transactions WHERE id = ? ${orgClause} LIMIT 1`,
+    organizationId != null ? [id, organizationId] : [id],
+  )
   if (currentRows[0]?.journal_batch_id) {
     throw Object.assign(new Error('Generated journal entries must be corrected through their source transaction.'), { status: 409 })
   }
-  const [result] = await db.execute('DELETE FROM ledger_transactions WHERE id = ?', [id])
+  const params = organizationId != null ? [id, organizationId] : [id]
+  const [result] = await db.execute(`DELETE FROM ledger_transactions WHERE id = ? ${orgClause}`, params)
   return result.affectedRows > 0
 }
 
-export async function listJournalBatches() {
-  const [rows] = await db.query(
+export async function listJournalBatches(organizationId) {
+  const where = organizationId != null ? 'WHERE jb.organization_id = ?' : ''
+  const params = organizationId != null ? [organizationId] : []
+  const [rows] = await db.execute(
     `SELECT jb.*, p.title AS property_title,
       COALESCE(SUM(lt.debit_amount), 0) AS total_debit,
       COALESCE(SUM(lt.credit_amount), 0) AS total_credit,
@@ -436,7 +498,9 @@ export async function listJournalBatches() {
      FROM journal_batches jb
      LEFT JOIN properties p ON p.id = jb.property_id
      LEFT JOIN ledger_transactions lt ON lt.journal_batch_id = jb.id
+     ${where}
      GROUP BY jb.id ORDER BY jb.entry_date DESC, jb.id DESC`,
+    params,
   )
   return rows.map((row) => ({
     id: row.id,
@@ -454,7 +518,7 @@ export async function listJournalBatches() {
   }))
 }
 
-export async function createJournalBatch(payload, userId) {
+export async function createJournalBatch(organizationId, payload, userId) {
   const entries = Array.isArray(payload.entries) ? payload.entries : []
   if (entries.length < 2) throw Object.assign(new Error('A journal requires at least two entries.'), { status: 400 })
   const debit = entries.reduce((sum, entry) => sum + numberValue(entry.debitAmount), 0)
@@ -475,28 +539,29 @@ export async function createJournalBatch(payload, userId) {
     await connection.beginTransaction()
     const codes = [...new Set(entries.map((entry) => String(entry.accountCode)))]
     const placeholders = codes.map(() => '?').join(', ')
+    const orgClause = organizationId != null ? 'AND organization_id = ?' : ''
     const [accountRows] = await connection.execute(
-      `SELECT code FROM chart_accounts WHERE is_active = 1 AND code IN (${placeholders})`,
-      codes,
+      `SELECT code FROM chart_accounts WHERE is_active = 1 ${orgClause} AND code IN (${placeholders})`,
+      organizationId != null ? [organizationId, ...codes] : codes,
     )
     if (accountRows.length !== codes.length) throw Object.assign(new Error('Every journal account must be active and valid.'), { status: 400 })
     const reference = payload.referenceNumber || `JRN-${Date.now()}`
     const [batchResult] = await connection.execute(
       `INSERT INTO journal_batches
-        (reference_number, entry_date, memo, property_id, source_type, source_id, created_by_user_id)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      [reference, payload.entryDate, payload.memo, stringId(payload.propertyId), payload.sourceType || 'JournalEntry', nullable(payload.sourceId), userId || null],
+        (organization_id, reference_number, entry_date, memo, property_id, source_type, source_id, created_by_user_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      [organizationId, reference, payload.entryDate, payload.memo, stringId(payload.propertyId), payload.sourceType || 'JournalEntry', nullable(payload.sourceId), userId || null],
     )
     for (const entry of entries) {
       await connection.execute(
         `INSERT INTO ledger_transactions
-          (journal_batch_id, entry_date, account_code, debit_amount, credit_amount, property_id, source_type, source_id, memo)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        [batchResult.insertId, payload.entryDate, entry.accountCode, numberValue(entry.debitAmount), numberValue(entry.creditAmount), stringId(payload.propertyId), payload.sourceType || 'JournalEntry', nullable(payload.sourceId), entry.memo || payload.memo],
+          (organization_id, journal_batch_id, entry_date, account_code, debit_amount, credit_amount, property_id, source_type, source_id, memo)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [organizationId, batchResult.insertId, payload.entryDate, entry.accountCode, numberValue(entry.debitAmount), numberValue(entry.creditAmount), stringId(payload.propertyId), payload.sourceType || 'JournalEntry', nullable(payload.sourceId), entry.memo || payload.memo],
       )
     }
     await connection.commit()
-    return (await listJournalBatches()).find((row) => row.id === batchResult.insertId)
+    return (await listJournalBatches(organizationId)).find((row) => row.id === batchResult.insertId)
   } catch (error) {
     await connection.rollback()
     throw error
@@ -519,24 +584,29 @@ function mapMaintenance(row) {
   }
 }
 
-export async function listMaintenanceRequests() {
-  const [rows] = await db.query(
+export async function listMaintenanceRequests(organizationId) {
+  const where = organizationId != null ? 'WHERE mr.organization_id = ?' : ''
+  const params = organizationId != null ? [organizationId] : []
+  const [rows] = await db.execute(
     `SELECT mr.*, CONCAT(p.title, ' ', u.unit_number) AS unit_label, usr.full_name AS raised_by
      FROM maintenance_requests mr
      JOIN units u ON u.id = mr.unit_id
      JOIN properties p ON p.id = u.property_id
      LEFT JOIN users usr ON usr.id = mr.raised_by_user_id
+     ${where}
      ORDER BY mr.created_at DESC, mr.id DESC`,
+    params,
   )
   return rows.map(mapMaintenance)
 }
 
-export async function createMaintenanceRequest(payload) {
+export async function createMaintenanceRequest(organizationId, payload) {
   const [result] = await db.execute(
     `INSERT INTO maintenance_requests
-      (unit_id, raised_by_user_id, category, priority, description, status)
-     VALUES (?, ?, ?, ?, ?, ?)`,
+      (organization_id, unit_id, raised_by_user_id, category, priority, description, status)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`,
     [
+      organizationId,
       numericId(payload.unitId),
       stringId(payload.raisedByUserId),
       payload.category,
@@ -545,29 +615,29 @@ export async function createMaintenanceRequest(payload) {
       payload.status || 'New',
     ],
   )
-  return (await listMaintenanceRequests()).find((row) => row.id === result.insertId)
+  return (await listMaintenanceRequests(organizationId)).find((row) => row.id === result.insertId)
 }
 
-export async function updateMaintenanceRequest(id, payload) {
+export async function updateMaintenanceRequest(organizationId, id, payload) {
+  const where = organizationId != null ? 'AND organization_id = ?' : ''
+  const params = [
+    numericId(payload.unitId), stringId(payload.raisedByUserId), payload.category,
+    payload.priority || 'Normal', payload.description, payload.status || 'New', id,
+  ]
+  if (organizationId != null) params.push(organizationId)
   const [result] = await db.execute(
     `UPDATE maintenance_requests SET unit_id = ?, raised_by_user_id = ?, category = ?,
       priority = ?, description = ?, status = ?
-     WHERE id = ?`,
-    [
-      numericId(payload.unitId),
-      stringId(payload.raisedByUserId),
-      payload.category,
-      payload.priority || 'Normal',
-      payload.description,
-      payload.status || 'New',
-      id,
-    ],
+     WHERE id = ? ${where}`,
+    params,
   )
-  return result.affectedRows ? (await listMaintenanceRequests()).find((row) => row.id === Number(id)) : null
+  return result.affectedRows ? (await listMaintenanceRequests(organizationId)).find((row) => row.id === Number(id)) : null
 }
 
-export async function deleteMaintenanceRequest(id) {
-  const [result] = await db.execute('DELETE FROM maintenance_requests WHERE id = ?', [id])
+export async function deleteMaintenanceRequest(organizationId, id) {
+  const where = organizationId != null ? 'AND organization_id = ?' : ''
+  const params = organizationId != null ? [id, organizationId] : [id]
+  const [result] = await db.execute(`DELETE FROM maintenance_requests WHERE id = ? ${where}`, params)
   return result.affectedRows > 0
 }
 
@@ -586,23 +656,28 @@ function mapReport(row) {
   }
 }
 
-export async function listReportPresets() {
-  const [rows] = await db.query(
+export async function listReportPresets(organizationId) {
+  const where = organizationId != null ? 'WHERE rp.organization_id = ?' : ''
+  const params = organizationId != null ? [organizationId] : []
+  const [rows] = await db.execute(
     `SELECT rp.*, p.title AS property_title, o.full_name AS owner_name
      FROM report_presets rp
      LEFT JOIN properties p ON p.id = rp.property_id
      LEFT JOIN owners o ON o.id = rp.owner_id
+     ${where}
      ORDER BY rp.created_at DESC, rp.id DESC`,
+    params,
   )
   return rows.map(mapReport)
 }
 
-export async function createReportPreset(payload, userId) {
+export async function createReportPreset(organizationId, payload, userId) {
   const [result] = await db.execute(
     `INSERT INTO report_presets
-      (report_type, property_id, owner_id, status, period_start, period_end, export_format, created_by_user_id)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      (organization_id, report_type, property_id, owner_id, status, period_start, period_end, export_format, created_by_user_id)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
+      organizationId,
       payload.reportType,
       stringId(payload.propertyId),
       numericId(payload.ownerId),
@@ -613,29 +688,28 @@ export async function createReportPreset(payload, userId) {
       userId || null,
     ],
   )
-  return (await listReportPresets()).find((row) => row.id === result.insertId)
+  return (await listReportPresets(organizationId)).find((row) => row.id === result.insertId)
 }
 
-export async function updateReportPreset(id, payload) {
+export async function updateReportPreset(organizationId, id, payload) {
+  const where = organizationId != null ? 'AND organization_id = ?' : ''
+  const params = [
+    payload.reportType, stringId(payload.propertyId), numericId(payload.ownerId), nullable(payload.status),
+    payload.periodStart, payload.periodEnd, payload.format || 'On screen', id,
+  ]
+  if (organizationId != null) params.push(organizationId)
   const [result] = await db.execute(
     `UPDATE report_presets SET report_type = ?, property_id = ?, owner_id = ?, status = ?,
       period_start = ?, period_end = ?, export_format = ?
-     WHERE id = ?`,
-    [
-      payload.reportType,
-      stringId(payload.propertyId),
-      numericId(payload.ownerId),
-      nullable(payload.status),
-      payload.periodStart,
-      payload.periodEnd,
-      payload.format || 'On screen',
-      id,
-    ],
+     WHERE id = ? ${where}`,
+    params,
   )
-  return result.affectedRows ? (await listReportPresets()).find((row) => row.id === Number(id)) : null
+  return result.affectedRows ? (await listReportPresets(organizationId)).find((row) => row.id === Number(id)) : null
 }
 
-export async function deleteReportPreset(id) {
-  const [result] = await db.execute('DELETE FROM report_presets WHERE id = ?', [id])
+export async function deleteReportPreset(organizationId, id) {
+  const where = organizationId != null ? 'AND organization_id = ?' : ''
+  const params = organizationId != null ? [id, organizationId] : [id]
+  const [result] = await db.execute(`DELETE FROM report_presets WHERE id = ? ${where}`, params)
   return result.affectedRows > 0
 }

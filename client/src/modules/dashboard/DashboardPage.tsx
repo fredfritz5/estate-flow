@@ -14,7 +14,7 @@ type DashboardPageProps = {
   canCreateProperty: boolean
   canUpdateProperty: boolean
   properties: PropertyRecord[]
-  selectedProperty: PropertyRecord
+  selectedProperty: PropertyRecord | undefined
   selectedPropertyId: string
   user: User
   visibleModuleCount: number

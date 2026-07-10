@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import axios from 'axios'
 import { toast } from 'sonner'
 import { authApi } from './auth.api'
+import type { SignupPayload } from './auth.api'
 import { clearAccessToken, getAccessToken, setAccessToken } from './tokenStorage'
 import type { User } from '../types'
 
@@ -13,12 +14,23 @@ const DEV_USER: User = {
   email: 'dev@estateflow.test',
   role: 'Super Admin',
   status: 'Active',
+  organizationId: 1,
+  organizationName: 'Razzo Africa Limited',
+  isPlatformAdmin: false,
   permissions: [
     'dashboard:read', 'property:read', 'property:create', 'property:update', 'unit:read',
     'vacancy:read',
-    'tenant:read', 'owner:read', 'lease:read', 'sales:read', 'rent:read', 'payment:read',
+    'tenant:read', 'owner:read', 'owner:manage', 'lease:read', 'sales:read', 'rent:read', 'payment:read',
     'accounting:read', 'maintenance:read', 'document:read', 'report:read', 'role:manage',
   ],
+}
+
+function authErrorMessage(error: unknown) {
+  return axios.isAxiosError<{ message?: string }>(error)
+    ? error.response?.data?.message || 'Unable to reach the API server.'
+    : error instanceof Error
+      ? error.message
+      : 'Unable to sign in. Check that the API server is running.'
 }
 
 export function useAuthSession() {
@@ -63,27 +75,34 @@ export function useAuthSession() {
     return () => window.removeEventListener('estateflow:session-expired', clearSession)
   }, [clearSession])
 
-  async function login(email: string, password: string) {
+  async function runAuthRequest(request: () => Promise<{ data: { accessToken: string; user: User } }>) {
     setIsLoading(true)
     setError('')
 
     try {
-      const { data } = await authApi.login(email, password)
+      const { data } = await request()
       setAccessToken(data.accessToken)
       setUser(data.user)
-      toast.success(`Welcome back, ${data.user.name}.`)
-    } catch (loginError) {
-      const message =
-        axios.isAxiosError<{ message?: string }>(loginError)
-          ? loginError.response?.data?.message || 'Unable to reach the API server.'
-          : loginError instanceof Error
-            ? loginError.message
-          : 'Unable to sign in. Check that the API server is running.'
+      toast.success(`Welcome, ${data.user.name}.`)
+    } catch (authError) {
+      const message = authErrorMessage(authError)
       setError(message)
       toast.error(message)
     } finally {
       setIsLoading(false)
     }
+  }
+
+  async function login(organizationSlug: string, email: string, password: string) {
+    await runAuthRequest(() => authApi.login(organizationSlug, email, password))
+  }
+
+  async function platformLogin(email: string, password: string) {
+    await runAuthRequest(() => authApi.platformLogin(email, password))
+  }
+
+  async function signup(payload: SignupPayload) {
+    await runAuthRequest(() => authApi.signup(payload))
   }
 
   async function logout() {
@@ -95,5 +114,9 @@ export function useAuthSession() {
     }
   }
 
-  return { error, isLoading, login, logout, user }
+  function clearError() {
+    setError('')
+  }
+
+  return { clearError, error, isLoading, login, logout, platformLogin, signup, user }
 }

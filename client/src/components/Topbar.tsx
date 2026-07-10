@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Bell, ChevronDown, Filter, LogOut, Menu, Search, UserRound } from 'lucide-react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
-import { modulePages, navItems } from '../config/moduleCatalog'
+import { navItems } from '../config/moduleCatalog'
 import type { User } from '../types'
 import { getInitials } from '../utils/formatting'
 
@@ -21,21 +21,17 @@ export function Topbar({
   const navigate = useNavigate()
   const [query, setQuery] = useState('')
   const [openMenu, setOpenMenu] = useState<'notifications' | 'profile' | null>(null)
-  const currentPage = navItems.find((item) => item.path === location.pathname)?.label || 'Dashboard'
+  const currentPage = location.pathname === '/'
+    ? 'Workspace'
+    : navItems.find((item) => item.path === location.pathname)?.label || 'Workspace'
   const normalizedQuery = query.trim().toLowerCase()
   const searchResults = normalizedQuery
-    ? [
-        ...navItems
-          .filter((item) => item.label.toLowerCase().includes(normalizedQuery))
-          .map((item) => ({ icon: item.icon, label: item.label, path: item.path, helper: 'Module' })),
-        ...modulePages.flatMap((page) =>
-          page.rows
-            .filter((row) => [row.primary, row.secondary, row.status, row.meta].some((value) => value.toLowerCase().includes(normalizedQuery)))
-            .map((row) => ({ icon: page.icon, label: row.primary, path: page.path, helper: page.eyebrow })),
-        ),
-      ].slice(0, 8)
+    ? navItems
+        .filter((item) => item.label.toLowerCase().includes(normalizedQuery))
+        .map((item) => ({ icon: item.icon, label: item.label, path: item.path, helper: 'Module' }))
+        .slice(0, 8)
     : []
-  const hasTableFilters = !['/', '/properties'].includes(location.pathname)
+  const hasTableFilters = !['/', '/dashboard', '/properties'].includes(location.pathname)
 
   function goTo(path: string) {
     navigate(path)
@@ -134,7 +130,11 @@ export function Topbar({
           {openMenu === 'profile' ? (
             <div className="topbar-popover profile-popover">
               <UserRound size={20} />
-              <div><strong>{user.name}</strong><span>{user.email}</span></div>
+              <div>
+                <strong>{user.name}</strong>
+                <span>{user.email}</span>
+                <span>{user.isPlatformAdmin ? 'Razzo platform operations' : user.organizationName}</span>
+              </div>
               <button onClick={onLogout} type="button"><LogOut size={16} /> Sign out</button>
             </div>
           ) : null}

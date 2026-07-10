@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { BadgeCheck, Banknote, Building2, ClipboardCheck, FileText, Pencil, Plus, ReceiptText, Trash2, Wrench } from 'lucide-react'
 import { toast } from 'sonner'
-import { formWithLookups, lookupsApi, optionId, uploadDocuments, workflowsApi } from '../api'
+import { apiErrorMessage, formWithLookups, lookupsApi, optionId, uploadDocuments, workflowsApi } from '../api'
 import type { WorkflowRecord } from '../api'
 import type { LookupCatalog } from '../api/lookups'
-import type { FormConfig, FormValues } from '../types'
+import type { FormConfig, FormValues, User } from '../types'
+import { hasPermission } from '../auth/permissions'
 import { FormModal } from './FormModal'
 import { ConfirmModal } from './ConfirmModal'
 
@@ -184,7 +185,7 @@ function files(values: FormValues) {
   return Object.values(values).flatMap((value) => Array.isArray(value) ? value : [])
 }
 
-function MaintenanceOperations() {
+function MaintenanceOperations({ canDelete }: { canDelete: boolean }) {
   const [blocks, setBlocks] = useState<WorkflowBlock[]>([])
   const [lookups, setLookups] = useState<LookupCatalog | null>(null)
   const [action, setAction] = useState<MaintenanceAction | null>(null)
@@ -202,14 +203,14 @@ function MaintenanceOperations() {
       {
         title: 'Quotes', description: 'Submitted and approved quotations.', rows: quotes.data.data,
         columns: [['unit', 'Unit'], ['vendor', 'Vendor'], ['amount', 'Quote'], ['status', 'Status']],
-        canEdit: (row) => row.status === 'Submitted', canDelete: (row) => row.status === 'Rejected',
+        canEdit: (row) => row.status === 'Submitted', canDelete: (row) => canDelete && row.status === 'Rejected',
         onEdit: (row) => { setEditingQuote(row); setAction('quote') }, onDelete: setPendingQuoteDelete,
       },
       { title: 'Work orders', description: 'Assignments, responsibility, actual cost, and completion.', rows: workOrders.data.data, columns: [['unit', 'Unit'], ['assignedUser', 'Assigned'], ['completedBy', 'Completed by'], ['costAmount', 'Cost'], ['status', 'Status']] },
       { title: 'Vendor bills', description: 'Property expenses and amounts payable.', rows: bills.data.data, columns: [['invoiceNumber', 'Invoice'], ['vendor', 'Vendor'], ['amount', 'Amount'], ['paidAmount', 'Paid'], ['status', 'Status']] },
       { title: 'Vendor payments', description: 'Vendor settlements posted to accounting.', rows: payments.data.data, columns: [['vendor', 'Vendor'], ['referenceNumber', 'Reference'], ['amount', 'Paid'], ['paidAt', 'Date'], ['status', 'Status']] },
     ])
-  }, [])
+  }, [canDelete])
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -303,7 +304,7 @@ function MaintenanceOperations() {
           workflowsApi.deleteQuote(String(pendingQuoteDelete.id))
             .then(() => load())
             .then(() => toast.success('Rejected quote deleted.'))
-            .catch(() => toast.error('Quote could not be deleted.'))
+            .catch((error) => toast.error(apiErrorMessage(error, 'Quote could not be deleted.')))
           setPendingQuoteDelete(null)
         }}
       />
@@ -311,8 +312,9 @@ function MaintenanceOperations() {
   )
 }
 
-export function WorkflowPanel({ moduleName }: { moduleName: string }) {
+export function WorkflowPanel({ moduleName, user }: { moduleName: string; user?: User | null }) {
   const [blocks, setBlocks] = useState<WorkflowBlock[]>([])
+  const canDelete = hasPermission(user ?? null, 'data:delete')
 
   const config = useMemo(() => {
     if (moduleName === 'owners') {
@@ -406,7 +408,7 @@ export function WorkflowPanel({ moduleName }: { moduleName: string }) {
     }
   }, [config])
 
-  if (moduleName === 'maintenance') return <MaintenanceOperations />
+  if (moduleName === 'maintenance') return <MaintenanceOperations canDelete={canDelete} />
   if (!config) return null
 
   return (

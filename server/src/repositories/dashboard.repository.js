@@ -19,19 +19,28 @@ function monthRange(month) {
   return { end, month, start }
 }
 
-export async function getDashboardSummary({ month } = {}) {
+export async function getDashboardSummary(organizationId, { month } = {}) {
+  const scoped = organizationId != null
   const selectedPeriod = monthRange(month)
-  const invoiceWhere = selectedPeriod ? 'WHERE period_start >= ? AND period_start < ?' : ''
-  const invoiceParams = selectedPeriod ? [selectedPeriod.start, selectedPeriod.end] : []
+
+  const invoiceWhere = [scoped ? 'organization_id = ?' : null, selectedPeriod ? 'period_start >= ? AND period_start < ?' : null]
+    .filter(Boolean).join(' AND ')
+  const invoiceParams = [
+    ...(scoped ? [organizationId] : []),
+    ...(selectedPeriod ? [selectedPeriod.start, selectedPeriod.end] : []),
+  ]
+
   const [[propertyStats], [unitStats], [invoiceStats], [maintenanceStats], [leaseRows], [invoiceRows], [maintenanceRows]] =
     await Promise.all([
-      db.query(
+      db.execute(
         `SELECT
            COUNT(*) AS property_count,
            COALESCE(SUM(CASE WHEN status IN ('Active', 'Managed', 'Available', 'Leasing', 'For sale') THEN 1 ELSE 0 END), 0) AS active_properties
-         FROM properties`,
+         FROM properties
+         ${scoped ? 'WHERE organization_id = ?' : ''}`,
+        scoped ? [organizationId] : [],
       ),
-      db.query(
+      db.execute(
         `SELECT
            COUNT(*) AS unit_count,
            COALESCE(SUM(CASE WHEN availability_status = 'Occupied' THEN 1 ELSE 0 END), 0) AS occupied_units,
@@ -40,53 +49,59 @@ export async function getDashboardSummary({ month } = {}) {
            COALESCE(SUM(rent_amount), 0) AS expected_monthly_rent,
            COALESCE(SUM(sale_price), 0) AS sale_inventory_value
          FROM units
-         WHERE is_active = 1`,
+         WHERE is_active = 1 ${scoped ? 'AND organization_id = ?' : ''}`,
+        scoped ? [organizationId] : [],
       ),
-      db.query(
+      db.execute(
         `SELECT
            COALESCE(SUM(amount_due), 0) AS billed_amount,
            COALESCE(SUM(amount_paid), 0) AS collected_amount,
            COALESCE(SUM(CASE WHEN status IN ('Unpaid', 'PartiallyPaid', 'Overdue') THEN GREATEST(amount_due - amount_paid, 0) ELSE 0 END), 0) AS outstanding_amount,
            COALESCE(SUM(CASE WHEN status = 'Overdue' THEN 1 ELSE 0 END), 0) AS overdue_invoices
          FROM invoices
-         ${invoiceWhere}`,
+         ${invoiceWhere ? `WHERE ${invoiceWhere}` : ''}`,
         invoiceParams,
       ),
-      db.query(
+      db.execute(
         `SELECT
            COUNT(*) AS total_requests,
            COALESCE(SUM(CASE WHEN status NOT IN ('Closed', 'Rejected') THEN 1 ELSE 0 END), 0) AS open_requests,
            COALESCE(SUM(CASE WHEN priority = 'Urgent' AND status NOT IN ('Closed', 'Rejected') THEN 1 ELSE 0 END), 0) AS urgent_requests
-         FROM maintenance_requests`,
+         FROM maintenance_requests
+         ${scoped ? 'WHERE organization_id = ?' : ''}`,
+        scoped ? [organizationId] : [],
       ),
-      db.query(
+      db.execute(
         `SELECT l.id, l.end_date, l.status, t.full_name AS tenant_name, u.unit_number, p.title AS property_title
          FROM leases l
          JOIN tenants t ON t.id = l.tenant_id
          JOIN units u ON u.id = l.unit_id
          JOIN properties p ON p.id = u.property_id
-         WHERE l.status IN ('Active', 'Renewed', 'Draft')
+         WHERE l.status IN ('Active', 'Renewed', 'Draft') ${scoped ? 'AND l.organization_id = ?' : ''}
          ORDER BY l.end_date ASC
          LIMIT 3`,
+        scoped ? [organizationId] : [],
       ),
-      db.query(
+      db.execute(
         `SELECT i.invoice_number, i.due_date, i.status, GREATEST(i.amount_due - i.amount_paid, 0) AS balance,
           t.full_name AS tenant_name
          FROM invoices i
          JOIN leases l ON l.id = i.lease_id
          JOIN tenants t ON t.id = l.tenant_id
-         WHERE i.status IN ('Unpaid', 'PartiallyPaid', 'Overdue')
+         WHERE i.status IN ('Unpaid', 'PartiallyPaid', 'Overdue') ${scoped ? 'AND i.organization_id = ?' : ''}
          ORDER BY i.due_date ASC
          LIMIT 3`,
+        scoped ? [organizationId] : [],
       ),
-      db.query(
+      db.execute(
         `SELECT mr.id, mr.category, mr.priority, mr.status, u.unit_number, p.title AS property_title
          FROM maintenance_requests mr
          JOIN units u ON u.id = mr.unit_id
          JOIN properties p ON p.id = u.property_id
-         WHERE mr.status NOT IN ('Closed', 'Rejected')
+         WHERE mr.status NOT IN ('Closed', 'Rejected') ${scoped ? 'AND mr.organization_id = ?' : ''}
          ORDER BY FIELD(mr.priority, 'Urgent', 'Normal', 'Low'), mr.updated_at DESC
          LIMIT 3`,
+        scoped ? [organizationId] : [],
       ),
     ])
 
