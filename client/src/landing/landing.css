@@ -1,0 +1,96 @@
+/* Tailwind for the landing page only. Deliberately importing theme + utilities
+   without preflight.css: the rest of the app runs on a hand-written CSS system,
+   and Tailwind's reset would silently change default heading/button/form styling
+   everywhere else in the app, not just here. Utility classes are additive and
+   namespaced by usage, so they're safe to load app-wide even though only the
+   landing components actually use them. */
+@import 'tailwindcss/theme.css' layer(theme);
+@import 'tailwindcss/utilities.css' layer(utilities);
+
+/* Design system ported from the reference repo (fredfritz5/estateflow-premium-
+   property-operations): layered neutrals + emerald/royal/gold accents, Fraunces
+   for display type. --color-ink/--color-ink-soft live in a real @theme block so
+   Tailwind generates text-ink/bg-ink/etc utilities automatically; the brand hues
+   stay as plain custom properties for arbitrary-value use (text-[color:var(--gold)]),
+   matching how the reference source references them. */
+@theme {
+  --font-display: 'Fraunces', ui-serif, Georgia, serif;
+  --color-ink: #0f172a;
+  --color-ink-soft: #475569;
+}
+
+:root {
+  --emerald-brand: #0f766e;
+  --royal: #1e40af;
+  --gold: #d4a017;
+
+  --grad-page: linear-gradient(180deg, #e8f1ec 0%, #dde8f3 100%);
+  --grad-primary: linear-gradient(135deg, #0f766e 0%, #1e40af 100%);
+  --grad-dark: linear-gradient(160deg, #0b1220 0%, #111827 60%, #1a2438 100%);
+  --grad-hero-overlay: linear-gradient(
+    180deg,
+    rgba(8, 15, 30, 0.55) 0%,
+    rgba(8, 15, 30, 0.72) 60%,
+    rgba(8, 15, 30, 0.9) 100%
+  );
+
+  --shadow-card: 0 1px 2px rgba(15, 23, 42, 0.04), 0 8px 24px -12px rgba(15, 23, 42, 0.12);
+  --shadow-elev: 0 30px 80px -30px rgba(15, 23, 42, 0.35), 0 10px 30px -12px rgba(15, 23, 42, 0.18);
+  --shadow-glow: 0 0 0 1px rgba(15, 118, 110, 0.15), 0 20px 60px -20px rgba(15, 118, 110, 0.35);
+}
+
+/* Preflight is intentionally skipped (see comment above), which means the browser's
+   default underlined/blue link styling survives. Every link in this tree is styled
+   deliberately via its own text color/weight, so reset decoration once here instead
+   of repeating `no-underline` on every <a>/<NavLink>. Scoped to .landing-root so it
+   can't affect links anywhere else in the app. */
+.landing-root a {
+  text-decoration: none;
+}
+
+.landing-root h1,
+.landing-root h2,
+.landing-root h3,
+.landing-root h4 {
+  font-family: var(--font-display);
+  letter-spacing: -0.02em;
+}
+
+@utility surface-card {
+  background: rgba(255, 255, 255, 0.9);
+  backdrop-filter: blur(12px);
+  border: 1px solid rgba(15, 23, 42, 0.06);
+  box-shadow: var(--shadow-card);
+}
+
+@utility text-gradient-brand {
+  background: var(--grad-primary);
+  background-clip: text;
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  color: transparent;
+}
+
+@utility bg-page-gradient {
+  background: var(--grad-page);
+}
+
+@utility bg-brand-gradient {
+  background: var(--grad-primary);
+}
+
+@utility bg-dark-premium {
+  background: var(--grad-dark);
+}
+
+@utility shadow-elev {
+  box-shadow: var(--shadow-elev);
+}
+
+@utility shadow-glow {
+  box-shadow: var(--shadow-glow);
+}
+
+@utility hero-overlay {
+  background: var(--grad-hero-overlay);
+}

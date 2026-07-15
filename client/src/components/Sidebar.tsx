@@ -2,6 +2,21 @@ import { Home, X } from 'lucide-react'
 import { NavLink } from 'react-router-dom'
 import type { NavItem } from '../types'
 
+const GROUP_ORDER: NonNullable<NavItem['group']>[] = [
+  'Portfolio',
+  'People',
+  'Finance',
+  'Operations',
+  'Insights',
+  'Administration',
+]
+
+function groupNavItems(items: NavItem[]) {
+  return GROUP_ORDER.map((group) => ({ group, items: items.filter((item) => item.group === group) })).filter(
+    (bucket) => bucket.items.length,
+  )
+}
+
 export function Sidebar({
   isCollapsed,
   isOpen,
@@ -13,6 +28,8 @@ export function Sidebar({
   items: NavItem[]
   onClose: () => void
 }) {
+  const groups = groupNavItems(items)
+
   return (
     <>
     <button
@@ -40,17 +57,22 @@ export function Sidebar({
       </div>
 
       <nav className="nav-list">
-        {items.map(({ label, path, icon: Icon }) => (
-          <NavLink
-            className={({ isActive }) => (isActive ? 'active' : undefined)}
-            to={path}
-            key={label}
-            onClick={onClose}
-            title={isCollapsed ? label : undefined}
-          >
-            <Icon size={18} />
-            <span>{label}</span>
-          </NavLink>
+        {groups.map(({ group, items: groupItems }) => (
+          <div className="nav-group" key={group}>
+            <p className="nav-group-label">{group}</p>
+            {groupItems.map(({ label, path, icon: Icon }) => (
+              <NavLink
+                className={({ isActive }) => (isActive ? 'active' : undefined)}
+                to={path}
+                key={label}
+                onClick={onClose}
+                title={isCollapsed ? label : undefined}
+              >
+                <Icon size={18} />
+                <span>{label}</span>
+              </NavLink>
+            ))}
+          </div>
         ))}
       </nav>
     </aside>

@@ -39,6 +39,7 @@ export type NavItem = {
   icon: LucideIcon
   permission: string
   description?: string
+  group?: 'Portfolio' | 'People' | 'Finance' | 'Operations' | 'Insights' | 'Administration'
 }
 
 export type ModulePageConfig = {

@@ -16,18 +16,18 @@ import type { ModulePageConfig, NavItem } from '../types'
 import { moduleFormConfigs } from './moduleForms'
 
 export const navItems: NavItem[] = [
-  { label: 'Dashboard', path: '/dashboard', icon: LayoutDashboard, permission: 'dashboard:read', description: 'Portfolio command center and key metrics.' },
-  { label: 'Properties', path: '/properties', icon: Building2, permission: 'property:read', description: 'Inventory records and ownership details.' },
-  { label: 'Units', path: '/units', icon: Home, permission: 'unit:read', description: 'Availability, occupancy, and unit controls.' },
-  { label: 'Tenants', path: '/tenants', icon: Users, permission: 'tenant:read', description: 'Tenant profiles and communication.' },
-  { label: 'Owners', path: '/owners', icon: ShieldCheck, permission: 'owner:manage', description: 'Owner accounts and portfolio visibility.' },
-  { label: 'Sales', path: '/sales', icon: CircleDollarSign, permission: 'sales:read', description: 'Sales pipeline and closings.' },
-  { label: 'Payments', path: '/payments', icon: CreditCard, permission: 'payment:read', description: 'Payment processing and reconciliation.' },
-  { label: 'Accounting', path: '/accounting', icon: Landmark, permission: 'accounting:read', description: 'Ledger and financial controls.' },
-  { label: 'Maintenance', path: '/maintenance', icon: Wrench, permission: 'maintenance:read', description: 'Requests, vendors, and work orders.' },
-  { label: 'Documents', path: '/documents', icon: FolderArchive, permission: 'document:read', description: 'Files, approvals, and secure records.' },
-  { label: 'Reports', path: '/reports', icon: BarChart3, permission: 'report:read', description: 'Portfolio analytics and exports.' },
-  { label: 'Settings', path: '/settings', icon: Settings, permission: 'role:manage', description: 'Roles, permissions, and system setup.' },
+  { label: 'Dashboard', path: '/dashboard', icon: LayoutDashboard, permission: 'dashboard:read', description: 'Portfolio command center and key metrics.', group: 'Portfolio' },
+  { label: 'Properties', path: '/properties', icon: Building2, permission: 'property:read', description: 'Inventory records and ownership details.', group: 'Portfolio' },
+  { label: 'Units', path: '/units', icon: Home, permission: 'unit:read', description: 'Availability, occupancy, and unit controls.', group: 'Portfolio' },
+  { label: 'Tenants', path: '/tenants', icon: Users, permission: 'tenant:read', description: 'Tenant profiles and communication.', group: 'People' },
+  { label: 'Owners', path: '/owners', icon: ShieldCheck, permission: 'owner:manage', description: 'Owner accounts and portfolio visibility.', group: 'People' },
+  { label: 'Sales', path: '/sales', icon: CircleDollarSign, permission: 'sales:read', description: 'Sales pipeline and closings.', group: 'Finance' },
+  { label: 'Payments', path: '/payments', icon: CreditCard, permission: 'payment:read', description: 'Payment processing and reconciliation.', group: 'Finance' },
+  { label: 'Accounting', path: '/accounting', icon: Landmark, permission: 'accounting:read', description: 'Ledger and financial controls.', group: 'Finance' },
+  { label: 'Maintenance', path: '/maintenance', icon: Wrench, permission: 'maintenance:read', description: 'Requests, vendors, and work orders.', group: 'Operations' },
+  { label: 'Documents', path: '/documents', icon: FolderArchive, permission: 'document:read', description: 'Files, approvals, and secure records.', group: 'Operations' },
+  { label: 'Reports', path: '/reports', icon: BarChart3, permission: 'report:read', description: 'Portfolio analytics and exports.', group: 'Insights' },
+  { label: 'Settings', path: '/settings', icon: Settings, permission: 'role:manage', description: 'Roles, permissions, and system setup.', group: 'Administration' },
 ]
 
 export const modulePages: ModulePageConfig[] = [

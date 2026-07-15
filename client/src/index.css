@@ -45,17 +45,14 @@
 
 html {
   min-width: 320px;
-  /* White-dominant gradient "atmosphere" instead of a flat fill: a diagonal warm-to-cool
-     wash (soft gold → white → soft teal → panel-gray) plus two corner glows for depth.
-     Most of the app is full of opaque white panels/cards (by design - data needs a
-     legible surface), so this needs to read clearly in the *margins and gaps* around
-     them, not just in wide-open space like the landing page. Fixed attachment so it's
-     one continuous backdrop behind scrolling content. Pure CSS gradient — same paint
-     cost as a flat color, no JS, no images. */
-  background:
-    radial-gradient(1400px 820px at 0% 0%, rgba(240, 184, 75, 0.26), transparent 62%),
-    radial-gradient(1300px 780px at 100% 0%, rgba(47, 125, 126, 0.22), transparent 62%),
-    linear-gradient(135deg, #fdf3e0 0%, #ffffff 32%, #eaf3f2 68%, #e8edf1 100%);
+  /* Same layered-neutral gradient as the landing page (client/src/landing/landing.css's
+     --grad-page), so the authenticated app and the marketing site read as one continuous
+     brand instead of two different products. Most of the app is full of opaque white
+     panels/cards (by design - data needs a legible surface), so this needs to read
+     clearly in the *margins and gaps* around them. Fixed attachment so it's one
+     continuous backdrop behind scrolling content. Pure CSS gradient — same paint cost
+     as a flat color, no JS, no images. */
+  background: linear-gradient(180deg, #e8f1ec 0%, #dde8f3 100%);
   background-attachment: fixed;
 }
 

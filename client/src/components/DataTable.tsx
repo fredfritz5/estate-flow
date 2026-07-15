@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { ArrowUpDown, ChevronLeft, ChevronRight, CreditCard, Eye, Pencil, Printer, Search, Trash2 } from 'lucide-react'
 import { SearchableSelect } from './SearchableSelect'
+import { useStaggerReveal } from '../utils/motion'
 import type { DataTableRow } from '../types'
 
 type SortKey = 'primary' | 'secondary' | 'status' | 'meta' | 'date'
@@ -65,6 +66,13 @@ export function DataTable({
   const pageCount = Math.max(1, Math.ceil(filteredRows.length / pageSize))
   const currentPage = Math.min(page, pageCount)
   const visibleRows = filteredRows.slice((currentPage - 1) * pageSize, currentPage * pageSize)
+  const rowsSignature = visibleRows.map((row) => `${row.primary}|${row.status}`).join(',')
+  const tbodyRef = useStaggerReveal<HTMLTableSectionElement>('tr', {
+    stagger: 0.025,
+    y: 10,
+    duration: 0.35,
+    dependencies: [rowsSignature],
+  })
 
   function sortBy(key: SortKey) {
     if (sortKey === key) setSortDirection((direction) => (direction === 'asc' ? 'desc' : 'asc'))
@@ -118,7 +126,7 @@ export function DataTable({
               <th className="actions-column" scope="col"><span className="sr-only">Actions</span></th>
             </tr>
           </thead>
-          <tbody>
+          <tbody ref={tbodyRef}>
             {visibleRows.map((row) => (
               <tr key={`${row.primary}-${row.status}`}>
                 <td><strong>{row.primary}</strong></td>

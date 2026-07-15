@@ -3,6 +3,7 @@ import type { LucideIcon } from 'lucide-react'
 import { Droplet, Home, Receipt, ShieldCheck, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { workflowsApi } from '../../api'
+import { useCountUpMetrics } from '../../utils/motion'
 import type { CollectionSummaryRow } from '../../api/workflows'
 
 const chargeTypeIcons: Record<string, LucideIcon> = {
@@ -20,6 +21,7 @@ function money(value: number) {
 export function CollectionSummaryStrip() {
   const [rows, setRows] = useState<CollectionSummaryRow[]>([])
   const [isLoading, setIsLoading] = useState(true)
+  const gridRef = useCountUpMetrics<HTMLElement>('.metric-card strong', { dependencies: [rows] })
 
   useEffect(() => {
     let active = true
@@ -39,7 +41,7 @@ export function CollectionSummaryStrip() {
   if (isLoading) return <p className="api-status">Loading collection summary...</p>
 
   return (
-    <section className="collection-summary-grid" aria-label="Collections by charge type">
+    <section className="collection-summary-grid" aria-label="Collections by charge type" ref={gridRef}>
       {rows.map((row) => {
         const Icon = chargeTypeIcons[row.chargeType] || Receipt
         return (
