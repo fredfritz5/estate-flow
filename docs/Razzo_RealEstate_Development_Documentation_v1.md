@@ -2,9 +2,59 @@
 
 EstateFlow (Razzo) is a multi-tenant property and rental management platform for landlords, property managers, and their staff. It unifies property, unit, tenant, and lease records; recurring rent billing; automated tenant reminders; maintenance and vendor coordination; and financial reporting behind one web application. The backend is a Node.js/Express 5 REST API backed by MySQL; the frontend is a React 19 + TypeScript single-page application built with Vite. This document is intended as a development blueprint and onboarding reference for engineers joining the project.
 
+## Repository Status
+
+As of commit `f98d13c` on `main` (Razzo-Africa-Ltd/razzo-realestate, pushed 2026-08-05):
+
+- 33 applied database migrations (`server/migrations/001…033`), each additive and reviewed for backward compatibility
+- 14 backend route files, 15 repository files covering the domain logic (see the module map in section 11)
+- 15 frontend page modules under `client/src/modules`
+- **Working end-to-end today:** property/unit/tenant/lease management, recurring rent and utility invoice generation, the SMS+Email rent reminder engine with owner-editable triggers (Rent Collection Automation), maintenance and vendor tracking, accounting/reporting, settings and integrations, role-based access control
+- **Not yet built:** an online payment gateway integration (PesaPal is the intended provider - see section 12), automatic paybill payment reconciliation, a WhatsApp reminder channel, an owner-scoped dashboard (owners currently see the same operational view as staff)
+
+## Technology Stack
+
+**Frontend** (`client/`): React 19, TypeScript, Vite 8, React Router 7, Zustand (client state), React Hook Form + Zod (forms and validation), Tailwind CSS 4, GSAP (landing page animation), Recharts (charts), Axios (HTTP client), Sonner (toast notifications), Lucide React (icons), Vitest + Testing Library (tests).
+
+**Backend** (`server/`): Node.js, Express 5, MySQL via `mysql2`, `jsonwebtoken` (auth), `bcryptjs` (password hashing), `node-cron` (scheduled invoice generation and reminder sweeps), `nodemailer` (SMTP email sending), Helmet + CORS + `express-rate-limit` (security middleware), `express-validator`, Multer (file uploads), Winston + Morgan (logging).
+
+**External integrations**: Africa's Talking (SMS, custom client in `server/src/integrations/africastalking.client.js`), SMTP email (`server/src/integrations/smtp.client.js`). A payment gateway integration (PesaPal) is planned but not yet built - see section 12.
+
 ## 1. System Vision
 
 System Vision describes the problem EstateFlow solves and the operating assumptions behind its architecture.
+
+```mermaid
+flowchart LR
+    subgraph Client["Client — React 19 + TypeScript + Vite"]
+        UI["Pages & components
+(client/src/modules/*)"]
+        APIC["API modules (Axios)
+(client/src/api/*)"]
+    end
+
+    subgraph Server["Server — Node.js + Express 5"]
+        ROUTES["Routes
+(auth, rental, properties,
+workflow, settings, ...)"]
+        MW["Middleware
+JWT auth · permission checks · org scope"]
+        REPOS["Repositories
+business rules + SQL"]
+        CRON["node-cron
+7am invoices+late fees · 8am reminder sweep"]
+    end
+
+    DB[("MySQL")]
+    SMS["Africa's Talking (SMS)"]
+    EMAIL["SMTP (Email)"]
+
+    UI --> APIC --> ROUTES --> MW --> REPOS --> DB
+    CRON --> REPOS
+    REPOS -.->|reminder sweep| SMS
+    REPOS -.->|reminder sweep| EMAIL
+```
+
 
 - Give a landlord or property manager a single system of record for every property, unit, tenant, and lease
 - Replace manual rent-collection spreadsheets with recurring, per-lease invoice generation anchored to each tenant’s actual move-in date, not a fixed calendar day
@@ -66,6 +116,34 @@ Recurring rent and utility invoices generate automatically, anchored to each lea
 
 Tenant reminders are modeled as owner-editable, data-driven triggers rather than a fixed set of hardcoded stages.
 
+```mermaid
+sequenceDiagram
+    participant Cron as node-cron (7am / 8am daily)
+    participant Billing as billing.repository.js
+    participant Sweep as smsReminder.service.js
+    participant DB as MySQL
+    participant SMS as Africa's Talking
+    participant Email as SMTP
+
+    Cron->>Billing: generateDueInvoices() (7am)
+    Billing->>DB: INSERT IGNORE invoices (period anchored to lease start_date)
+    Cron->>Billing: applyLateFees() (7am)
+    Billing->>DB: INSERT IGNORE LateFee invoices (past grace period)
+
+    Cron->>Sweep: runReminderSweepForAllOrganizations() (8am)
+    Sweep->>DB: listReminderCandidates() + listTriggers()
+    Sweep->>Sweep: match invoice.daysUntilDue to trigger.offsetDays
+    Sweep->>DB: INSERT IGNORE invoice_reminder_log (claim the send)
+    alt claim succeeded (first time for this invoice + trigger)
+        Sweep->>SMS: sendSms() if the trigger's SMS channel is active
+        Sweep->>Email: sendEmail() if the trigger's Email channel is active
+        Sweep->>DB: record Sent/Failed on the log row
+    else already claimed
+        Sweep-->>Sweep: skip (idempotent - never sends twice)
+    end
+```
+
+
 - Each reminder is one stored trigger: an event type, a signed day offset from the due date, an audience (active/future/vacated tenants), a set of channels (SMS and Email) each carrying its own message body and active flag, a sort order, and its own active flag
 - Reminder points are fully owner-editable on one page: add, remove, reorder, and edit each reminder’s message inline on the same card as its timing - not a separate section to cross-reference
 - A daily sweep matches every unpaid or overdue invoice’s days-until-due against the organization’s active triggers, and sends through whichever channels are active on that trigger and globally enabled
@@ -118,6 +196,41 @@ Configuration is stored generically so new settings surfaces do not require sche
 ## 11. Database & Data Model
 
 MySQL is the system of record, with a plain incremental migration history as the single source of schema truth.
+
+```mermaid
+erDiagram
+    ORGANIZATIONS ||--o{ PROPERTIES : owns
+    ORGANIZATIONS ||--o{ USERS : employs
+    PROPERTIES }o--|| OWNERS : "belongs to"
+    PROPERTIES ||--o{ UNITS : contains
+    PROPERTIES ||--o{ PROPERTY_UTILITY_PRICES : configures
+    UNITS ||--o{ LEASES : "leased via"
+    TENANTS ||--o{ LEASES : signs
+    LEASES ||--o{ INVOICES : bills
+    INVOICES ||--o{ INVOICE_REMINDER_LOG : "reminder claims"
+    AUTOMATION_TRIGGERS ||--o{ INVOICE_REMINDER_LOG : fires
+```
+
+
+### Module Map
+
+How a sidebar item connects front to back, for the modules with a dedicated page:
+
+| Nav item | Frontend page | Backend route file | Repository |
+|---|---|---|---|
+| Dashboard | `modules/dashboard/DashboardPage.tsx` | `routes/dashboard.routes.js` | `repositories/dashboard.repository.js` |
+| Properties / Units | `modules/properties/PropertiesPage.tsx`, `UnitsPage.tsx`, `UnitDetailPage.tsx` | `routes/properties.routes.js`, `routes/rental.routes.js` | `repositories/property.repository.js`, `repositories/rental.repository.js` |
+| Tenants | `modules/tenants/TenantsPage.tsx` | `routes/rental.routes.js` | `repositories/rental.repository.js` |
+| Payments | `modules/payments/PaymentsPage.tsx`, `BillingLedgerPanel.tsx` | `routes/rental.routes.js`, `routes/workflow.routes.js` | `repositories/rental.repository.js`, `repositories/billing.repository.js` |
+| Maintenance | `modules/maintenance/MaintenancePage.tsx`, `MaintenanceRequestDetail.tsx` | `routes/workflow.routes.js` | `repositories/workflow.repository.js` |
+| Vendors | `modules/vendors/VendorsPage.tsx` | `routes/workflow.routes.js` | `repositories/workflow.repository.js` |
+| Accounting | `modules/accounting/AccountingPage.tsx` | `routes/workflow.routes.js` | `repositories/workflow.repository.js` |
+| Owners | `modules/owners/OwnersPage.tsx` | `routes/owners.routes.js` | `repositories/owner.repository.js` |
+| Reports | `modules/reports/ReportsPage.tsx` | `routes/workflow.routes.js` | `repositories/workflow.repository.js` |
+| Documents | `modules/documents/DocumentsPage.tsx` | `routes/documents.routes.js` | `repositories/document.repository.js` |
+| Settings | `modules/settings/SettingsPage.tsx` | `routes/settings.routes.js` | `repositories/settings.repository.js` |
+| Rent Collection Automation | `modules/settings/rentCollection/RentCollectionPage.tsx` | `routes/workflow.routes.js` (triggers), `routes/settings.routes.js` (billing/recipient settings) | `repositories/automation.repository.js` |
+
 
 - Core entities: organizations, users/roles/permissions, properties, units, tenants, leases, invoices, invoice_reminder_log, automation_triggers, property_utility_prices, vendors, work_orders, owners, system_settings, integration_settings
 - Every schema change ships as its own numbered migration file; migrations are additive and reviewed for backward compatibility before being applied
