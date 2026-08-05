@@ -14,11 +14,6 @@ export type SignupResponse = AuthResponse & {
   organizationSlug: string
 }
 
-export type OrganizationOption = {
-  name: string
-  slug: string
-}
-
 export const authApi = {
   login: (organizationSlug: string, email: string, password: string) =>
     apiClient.post<AuthResponse>('/auth/login', { organizationSlug, email, password }),
@@ -26,7 +21,6 @@ export const authApi = {
     apiClient.post<AuthResponse>('/auth/platform-login', { email, password }),
   signup: (payload: SignupPayload) =>
     apiClient.post<SignupResponse>('/auth/signup', payload),
-  organizations: () => apiClient.get<{ data: OrganizationOption[] }>('/auth/organizations'),
   organizationRoles: (slug: string) => apiClient.get<{ data: string[] }>(`/auth/organizations/${encodeURIComponent(slug)}/roles`),
   currentUser: () => apiClient.get<{ user: User }>('/auth/me'),
   logout: () => apiClient.post('/auth/logout'),

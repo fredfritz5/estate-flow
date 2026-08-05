@@ -1,12 +1,14 @@
 import { useEffect, useState } from 'react'
-import { Plus } from 'lucide-react'
+import { CheckCircle2, Plus } from 'lucide-react'
 import { toast } from 'sonner'
 import { FormModal } from '../components/FormModal'
 import { PageHeader } from '../components/PageHeader'
 import { DataTable } from './DataTable'
 import { ConfirmModal } from './ConfirmModal'
 import { RecordDetailModal } from './RecordDetailModal'
+import { SearchableSelect } from './SearchableSelect'
 import { WorkflowPanel } from './WorkflowPanel'
+import { BulkCreateUnitsModal } from '../modules/properties/BulkCreateUnitsModal'
 import type { DataTableRow, FormValues, ModulePageConfig, User } from '../types'
 import { hasPermission } from '../auth/permissions'
 import {
@@ -14,10 +16,12 @@ import {
   formWithLookups,
   lookupsApi,
   modulesApi,
+  optionId,
   ownersTableApi,
   realModules,
   rentalModules,
   rentalsApi,
+  resolveMaintenanceRequest,
   uploadDocuments,
 } from '../api'
 import type { LookupCatalog } from '../api/lookups'
@@ -41,6 +45,10 @@ const documentEntityTypes: Record<string, string> = {
   documents: 'Property',
 }
 const printableModuleNames = new Set(['leases', 'tenants', 'owners', 'invoices', 'payments', 'maintenance', 'documents', 'sales'])
+// A unit set to one of these is retired from active use (mirrors a property's
+// "Decommissioned" status) - it should never sit in the same list as working units just
+// because both happen to read "vacant" or "archived" in the same status column.
+const archivedUnitStatuses = new Set(['Archived', 'OffMarket'])
 
 function stringValues(values: FormValues) {
   return Object.fromEntries(
@@ -126,15 +134,38 @@ export function ModuleWorkspacePage({
   const [pendingDelete, setPendingDelete] = useState<DataTableRow | null>(null)
   const [viewingRow, setViewingRow] = useState<DataTableRow | null>(null)
   const [payingInvoice, setPayingInvoice] = useState<DataTableRow | null>(null)
+  const [resolvingRow, setResolvingRow] = useState<DataTableRow | null>(null)
+  const [resolveNote, setResolveNote] = useState('')
+  const [unitView, setUnitView] = useState<'active' | 'archived'>('active')
+  const [unitOccupancy, setUnitOccupancy] = useState<'all' | 'occupied' | 'vacant'>('all')
+  const [unitPropertyFilter, setUnitPropertyFilter] = useState('')
+  const [isBulkUnitsOpen, setIsBulkUnitsOpen] = useState(false)
+  const [refreshTick, setRefreshTick] = useState(0)
   const [rows, setRows] = useState<DataTableRow[]>([])
   const [lookups, setLookups] = useState<LookupCatalog | null>(null)
   const [apiError, setApiError] = useState('')
   const [isLoading, setIsLoading] = useState(true)
   const moduleName = page.path === '/rent' ? 'invoices' : page.path.slice(1)
+  const unitViewRows = moduleName === 'units'
+    ? rows.filter((row) => archivedUnitStatuses.has(row.status) === (unitView === 'archived'))
+    : rows
+  const visibleRows = moduleName === 'units'
+    ? unitViewRows.filter((row) => unitOccupancy === 'all' || row.status === (unitOccupancy === 'occupied' ? 'Occupied' : 'Vacant'))
+    : rows
+  // A property was already picked via the URL (e.g. /properties/:id/units) - don't show a
+  // second, redundant property picker on top of a page that's already scoped to one.
+  const showUnitPropertyFilter = moduleName === 'units' && !filters?.propertyId
+  const effectiveFilters = showUnitPropertyFilter && unitPropertyFilter
+    ? { ...filters, propertyId: optionId(unitPropertyFilter) }
+    : filters
   const isRentalModule = rentalModules.has(moduleName as RentalModule)
   const isOwnersModule = moduleName === 'owners'
   const isRealModule = realModules.has(moduleName as RealModule)
   const baseFormConfig = formWithLookups(page.form, lookups)
+  // The "raised by" default must be the same "id - label" option string the users lookup
+  // itself produces (not just the display name), or it won't match any real option and
+  // submitting would send the display name where a user id is expected.
+  const currentUserOption = lookups?.users.find((candidate) => candidate.value === String(user?.id))?.option
   const authenticatedFormConfig = moduleName === 'payments' && currentUserName
     ? {
         ...baseFormConfig,
@@ -142,7 +173,16 @@ export function ModuleWorkspacePage({
           ? { ...field, defaultValue: currentUserName, options: [currentUserName] }
           : field),
       }
-    : baseFormConfig
+    : moduleName === 'maintenance' && currentUserOption
+      ? {
+          ...baseFormConfig,
+          // Maintenance's "raised by" only pre-fills the current user - it stays a normal,
+          // pickable field so a PM can still attribute a request to the tenant who called it in.
+          fields: baseFormConfig.fields.map((field) => field.name === 'raisedByUserId'
+            ? { ...field, defaultValue: currentUserOption }
+            : field),
+        }
+      : baseFormConfig
   const formConfig = editingRow
     ? {
         ...authenticatedFormConfig,
@@ -176,14 +216,14 @@ export function ModuleWorkspacePage({
       }
     : {}
 
-  const filtersKey = filters ? JSON.stringify(filters) : ''
+  const filtersKey = effectiveFilters ? JSON.stringify(effectiveFilters) : ''
 
   useEffect(() => {
     let active = true
     const request = isOwnersModule
       ? ownersTableApi.list()
       : isRentalModule
-        ? rentalsApi.list(moduleName as RentalModule, filters)
+        ? rentalsApi.list(moduleName as RentalModule, effectiveFilters)
         : isRealModule
           ? modulesApi.list(moduleName as RealModule)
           : Promise.reject(new Error(`No real API is configured for ${moduleName}.`))
@@ -208,7 +248,7 @@ export function ModuleWorkspacePage({
       active = false
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isOwnersModule, isRealModule, isRentalModule, moduleName, page.title, filtersKey])
+  }, [isOwnersModule, isRealModule, isRentalModule, moduleName, page.title, filtersKey, refreshTick])
 
   useEffect(() => {
     let active = true
@@ -236,7 +276,7 @@ export function ModuleWorkspacePage({
     const escapeCell = (value: string) => `"${value.replace(/"/g, '""')}"`
     const csv = [
       headers.join(','),
-      ...rows.map((row) => [row.primary, row.secondary, row.status, row.meta].map(escapeCell).join(',')),
+      ...visibleRows.map((row) => [row.primary, row.secondary, row.status, row.meta].map(escapeCell).join(',')),
     ].join('\n')
     const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }))
     const link = document.createElement('a')
@@ -260,19 +300,112 @@ export function ModuleWorkspacePage({
         summary={page.summary}
         icon={Icon}
         action={
-          <button
-            className="primary-button page-header-action"
-            onClick={() => {
-              setEditingRow(null)
-              setIsFormOpen(true)
-            }}
-            type="button"
-          >
-            <Plus size={18} />
-            {page.form.title}
-          </button>
+          <div className="page-header-actions">
+            {moduleName === 'units' ? (
+              <button
+                className="secondary-button page-header-action"
+                onClick={() => setIsBulkUnitsOpen(true)}
+                type="button"
+              >
+                Bulk create units
+              </button>
+            ) : null}
+            <button
+              className="primary-button page-header-action"
+              onClick={() => {
+                setEditingRow(null)
+                setIsFormOpen(true)
+              }}
+              type="button"
+            >
+              <Plus size={18} />
+              {page.form.title}
+            </button>
+          </div>
         }
       />
+
+      {moduleName === 'units' ? (
+        <BulkCreateUnitsModal
+          isOpen={isBulkUnitsOpen}
+          onClose={() => setIsBulkUnitsOpen(false)}
+          onCreated={() => setRefreshTick((current) => current + 1)}
+        />
+      ) : null}
+
+      {showUnitPropertyFilter ? (
+        <div className="property-filter-bar page-section">
+          <span className="field-label">Property</span>
+          <SearchableSelect
+            label="Property"
+            name="unitPropertyFilter"
+            options={lookups?.properties.map((property) => property.option) || []}
+            onChange={setUnitPropertyFilter}
+            placeholder="All properties"
+            value={unitPropertyFilter}
+          />
+          {unitPropertyFilter ? (
+            <button className="text-button" onClick={() => setUnitPropertyFilter('')} type="button">
+              Clear
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+
+      {moduleName === 'units' ? (
+        <div className="view-toggle page-section" role="tablist">
+          <button
+            aria-selected={unitView === 'active'}
+            className={unitView === 'active' ? 'is-active' : ''}
+            onClick={() => setUnitView('active')}
+            role="tab"
+            type="button"
+          >
+            Active ({rows.filter((row) => !archivedUnitStatuses.has(row.status)).length})
+          </button>
+          <button
+            aria-selected={unitView === 'archived'}
+            className={unitView === 'archived' ? 'is-active' : ''}
+            onClick={() => setUnitView('archived')}
+            role="tab"
+            type="button"
+          >
+            Archived ({rows.filter((row) => archivedUnitStatuses.has(row.status)).length})
+          </button>
+        </div>
+      ) : null}
+
+      {moduleName === 'units' ? (
+        <div className="view-toggle page-section" role="tablist">
+          <button
+            aria-selected={unitOccupancy === 'all'}
+            className={unitOccupancy === 'all' ? 'is-active' : ''}
+            onClick={() => setUnitOccupancy('all')}
+            role="tab"
+            type="button"
+          >
+            All ({unitViewRows.length})
+          </button>
+          <button
+            aria-selected={unitOccupancy === 'occupied'}
+            className={unitOccupancy === 'occupied' ? 'is-active' : ''}
+            onClick={() => setUnitOccupancy('occupied')}
+            role="tab"
+            type="button"
+          >
+            Occupied ({unitViewRows.filter((row) => row.status === 'Occupied').length})
+          </button>
+          <button
+            aria-selected={unitOccupancy === 'vacant'}
+            className={unitOccupancy === 'vacant' ? 'is-active' : ''}
+            onClick={() => setUnitOccupancy('vacant')}
+            role="tab"
+            type="button"
+          >
+            Vacant ({unitViewRows.filter((row) => row.status === 'Vacant').length})
+          </button>
+        </div>
+      ) : null}
 
       <section className="module-page-grid">
         <div className="panel module-table-panel">
@@ -289,7 +422,7 @@ export function ModuleWorkspacePage({
           {apiError ? <p className="api-status api-error">{apiError}</p> : null}
           {isLoading ? <p className="api-status">Loading records...</p> : null}
           <DataTable
-            rows={isLoading ? [] : rows}
+            rows={isLoading ? [] : visibleRows}
             onDelete={canDelete ? handleDelete : undefined}
             onEdit={(row) => {
               setEditingRow(row)
@@ -297,6 +430,7 @@ export function ModuleWorkspacePage({
             }}
             onPay={moduleName === 'invoices' ? setPayingInvoice : undefined}
             onPrint={printableModuleNames.has(moduleName) ? printRow : undefined}
+            onResolve={moduleName === 'maintenance' ? setResolvingRow : undefined}
             onView={onRowClick || setViewingRow}
           />
         </div>
@@ -388,6 +522,9 @@ export function ModuleWorkspacePage({
       <ConfirmModal
         isOpen={Boolean(pendingDelete)}
         itemName={pendingDelete?.primary || ''}
+        warning={moduleName === 'units'
+          ? 'If this unit has ever had a lease or sale on record - even one that already ended - the delete will fail, since that history is kept rather than erased. Set its availability to "Archived" or "OffMarket" instead if you want to retire it.'
+          : undefined}
         onCancel={() => setPendingDelete(null)}
         onConfirm={() => {
           if (pendingDelete) {
@@ -410,6 +547,39 @@ export function ModuleWorkspacePage({
             }
           }
           setPendingDelete(null)
+        }}
+      />
+      <ConfirmModal
+        confirmLabel="Mark resolved"
+        icon={CheckCircle2}
+        isOpen={Boolean(resolvingRow)}
+        itemName={resolvingRow?.primary || ''}
+        message={`This closes the request and, if it's no longer under an open work order, frees up the unit.`}
+        note={resolveNote}
+        notePlaceholder="What was done (optional)"
+        onNoteChange={setResolveNote}
+        title="Mark resolved?"
+        tone="default"
+        onCancel={() => {
+          setResolvingRow(null)
+          setResolveNote('')
+        }}
+        onConfirm={() => {
+          if (resolvingRow) {
+            const target = resolvingRow
+            setRows((current) => current.map((row) => row === target ? { ...row, status: 'Closed' } : row))
+            resolveMaintenanceRequest(target.id, resolveNote)
+              .then((data) => {
+                setRows((current) => current.map((row) => row.id === target.id ? data : row))
+                toast.success(`${target.primary} marked resolved.`)
+              })
+              .catch(() => {
+                setRows((current) => current.map((row) => row === target || row.id === target.id ? target : row))
+                toast.error('Could not mark this request resolved. Please try again.')
+              })
+          }
+          setResolvingRow(null)
+          setResolveNote('')
         }}
       />
       <RecordDetailModal

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Bell, Building2, ChevronLeft, ChevronRight, Cloud, CreditCard, KeyRound, MessageSquare, Plus, Send, ShieldCheck, SlidersHorizontal } from 'lucide-react'
+import { Bell, Building2, ChevronLeft, ChevronRight, Cloud, KeyRound, Plus, Send, ShieldCheck, Sparkles } from 'lucide-react'
+import { NavLink } from 'react-router-dom'
 import { toast } from 'sonner'
 import { FormModal } from '../../components/FormModal'
 import { PageHeader } from '../../components/PageHeader'
@@ -25,40 +26,24 @@ const setupSections = [
     items: ['7 seeded roles', 'Permission-based routes', 'JWT session restore'],
   },
   {
-    title: 'Rent and billing defaults',
-    icon: CreditCard,
-    status: 'Needs review',
-    items: ['Billing frequency: Monthly', 'Invoice due day: 5th', 'Receipt numbering: Automatic'],
-  },
-  {
-    title: 'Notifications',
-    icon: Bell,
-    status: 'Draft',
-    items: ['Rent reminders', 'Lease expiry alerts', 'Maintenance SLA alerts'],
-  },
-  {
     title: 'Document storage',
     icon: Cloud,
     status: 'Local',
     items: ['Storage: server/uploads', 'Max file size: 10 MB', 'Cloud storage not connected'],
   },
   {
-    title: 'Integrations',
-    icon: SlidersHorizontal,
-    status: 'Pending',
-    items: ['Mobile money gateway', 'Email provider', 'Accounting export'],
-  },
-  {
-    title: 'Rent reminders (SMS)',
-    icon: MessageSquare,
+    title: 'Rent Collection Automation',
+    icon: Sparkles,
     status: 'Disabled',
-    items: ['Africa\'s Talking not connected', 'Reminder days not yet configured'],
+    items: ['Billing rules, reminder timeline, message templates, and recipients - one page.'],
   },
 ]
 
 type SetupSectionTitle = typeof setupSections[number]['title']
 
-const setupForms: Record<SetupSectionTitle, FormConfig> = {
+// 'Rent Collection Automation' has no entry here - "Configure" navigates to its own full
+// page instead, since it needs a lot more than a schema-driven FormModal can express.
+const setupForms: Partial<Record<SetupSectionTitle, FormConfig>> = {
   'Organization profile': {
     title: 'Organization profile',
     description: 'Set the company identity and default operating region used across records and reports.',
@@ -79,28 +64,6 @@ const setupForms: Record<SetupSectionTitle, FormConfig> = {
       { name: 'requireStrongPasswords', label: 'Require strong passwords', type: 'select', required: true, options: ['Yes', 'No'] },
     ],
   },
-  'Rent and billing defaults': {
-    title: 'Rent and billing defaults',
-    description: 'Set invoice generation defaults used by rent collection workflows.',
-    submitLabel: 'Save billing defaults',
-    fields: [
-      { name: 'billingFrequency', label: 'Billing frequency', type: 'select', required: true, options: ['Monthly', 'Quarterly', 'Annual'] },
-      { name: 'invoiceDueDay', label: 'Invoice due day', type: 'number', required: true, min: 1, max: 31 },
-      { name: 'receiptNumbering', label: 'Receipt numbering', type: 'select', required: true, options: ['Automatic', 'Manual'] },
-    ],
-  },
-  Notifications: {
-    title: 'Notification template',
-    description: 'Edit the rent reminder template used for tenant communication.',
-    submitLabel: 'Save template',
-    fields: [
-      { name: 'templateKey', label: 'Template key', type: 'text', required: true },
-      { name: 'channel', label: 'Channel', type: 'select', required: true, options: ['Email', 'SMS', 'Push'] },
-      { name: 'subject', label: 'Subject', type: 'text' },
-      { name: 'body', label: 'Body', type: 'textarea', required: true, wide: true },
-      { name: 'isActive', label: 'Status', type: 'select', required: true, options: ['Active', 'Draft'] },
-    ],
-  },
   'Document storage': {
     title: 'Document storage',
     description: 'Configure local document storage defaults.',
@@ -109,32 +72,6 @@ const setupForms: Record<SetupSectionTitle, FormConfig> = {
       { name: 'driver', label: 'Storage driver', type: 'select', required: true, options: ['local', 's3', 'cloudinary'] },
       { name: 'path', label: 'Storage path', type: 'text', required: true },
       { name: 'maxFileSizeMb', label: 'Max file size (MB)', type: 'number', required: true, min: 1 },
-    ],
-  },
-  Integrations: {
-    title: 'Integration settings',
-    description: 'Configure a payment, email, storage, or accounting integration.',
-    submitLabel: 'Save integration',
-    fields: [
-      { name: 'providerKey', label: 'Provider key', type: 'text', required: true },
-      { name: 'providerName', label: 'Provider name', type: 'text', required: true },
-      { name: 'category', label: 'Category', type: 'select', required: true, options: ['Payments', 'Email', 'SMS', 'Accounting', 'Storage', 'Other'] },
-      { name: 'status', label: 'Status', type: 'select', required: true, options: ['Pending', 'Connected', 'Disabled', 'Error'] },
-      { name: 'isEnabled', label: 'Enabled', type: 'select', required: true, options: ['Yes', 'No'] },
-    ],
-  },
-  'Rent reminders (SMS)': {
-    title: 'Rent reminders (SMS)',
-    description: 'Configure when tenants are nudged to pay via Africa\'s Talking, relative to each invoice\'s due date.',
-    submitLabel: 'Save rent reminder settings',
-    fields: [
-      { name: 'enabled', label: 'Send SMS reminders', type: 'select', required: true, options: ['Yes', 'No'] },
-      { name: 'beforeDueDays', label: 'Reminder days before due date', type: 'text', required: true, placeholder: '5, 3', helpText: 'Comma-separated days before the due date, earliest first.' },
-      { name: 'overdueOffsets', label: 'Overdue reminder days', type: 'text', required: true, placeholder: '3, 7', helpText: 'Comma-separated days after the due date to send overdue nudges.' },
-      { name: 'finalWarningOffset', label: 'Final warning (days overdue)', type: 'number', required: true, min: 1 },
-      { name: 'username', label: "Africa's Talking username", type: 'text', required: true },
-      { name: 'apiKey', label: "Africa's Talking API key", type: 'password', required: true },
-      { name: 'senderId', label: 'Sender ID (optional)', type: 'text' },
     ],
   },
 }
@@ -292,51 +229,6 @@ export function SettingsPage() {
   const activeInitialValues = useMemo(() => {
     if (!activeSetup) return {}
 
-    if (activeSetup === 'Notifications') {
-      const template = overview?.notificationTemplates.find((candidate) => candidate.templateKey === 'rent_due_reminder')
-        || overview?.notificationTemplates[0]
-      return {
-        templateKey: template?.templateKey || 'rent_due_reminder',
-        channel: template?.channel || 'Email',
-        subject: template?.subject || '',
-        body: template?.body || '',
-        isActive: template?.isActive === false ? 'Draft' : 'Active',
-      }
-    }
-
-    if (activeSetup === 'Integrations') {
-      const integration = overview?.integrations.find((candidate) => candidate.providerKey === 'mobile_money')
-        || overview?.integrations[0]
-      return {
-        providerKey: integration?.providerKey || 'mobile_money',
-        providerName: integration?.providerName || 'Mobile money gateway',
-        category: integration?.category || 'Payments',
-        status: integration?.status || 'Pending',
-        isEnabled: integration?.isEnabled ? 'Yes' : 'No',
-      }
-    }
-
-    if (activeSetup === 'Rent reminders (SMS)') {
-      const setting = overview?.settings.find((candidate) => candidate.key === 'sms_reminders.config')
-      const config = valueObject(setting) as {
-        enabled?: boolean
-        beforeDueDays?: number[]
-        overdueOffsets?: number[]
-        finalWarningOffset?: number
-      }
-      const integration = overview?.integrations.find((candidate) => candidate.providerKey === 'africastalking')
-      const credentials = (integration?.configValues || {}) as { username?: string; apiKey?: string; senderId?: string }
-      return {
-        enabled: config.enabled ? 'Yes' : 'No',
-        beforeDueDays: (config.beforeDueDays || [5, 3]).join(', '),
-        overdueOffsets: (config.overdueOffsets || [3, 7]).join(', '),
-        finalWarningOffset: String(config.finalWarningOffset ?? 14),
-        username: credentials.username || '',
-        apiKey: credentials.apiKey || '',
-        senderId: credentials.senderId || '',
-      }
-    }
-
     const settingMeta = settingKeys[activeSetup]
     const setting = overview?.settings.find((candidate) => candidate.key === settingMeta?.key)
     const value = valueObject(setting)
@@ -345,75 +237,6 @@ export function SettingsPage() {
 
   function handleSaveSetup(values: FormValues) {
     if (!activeSetup) return
-    const text = (key: string) => typeof values[key] === 'string' ? values[key] : ''
-
-    if (activeSetup === 'Notifications') {
-      settingsApi.saveNotificationTemplate({
-        templateKey: text('templateKey'),
-        channel: text('channel'),
-        subject: text('subject'),
-        body: text('body'),
-        isActive: text('isActive') === 'Active',
-      })
-        .then(() => loadOverview())
-        .then(() => toast.success('Notification template saved.'))
-        .catch(() => toast.error('Notification template save failed.'))
-      return
-    }
-
-    if (activeSetup === 'Integrations') {
-      settingsApi.saveIntegration({
-        providerKey: text('providerKey'),
-        providerName: text('providerName'),
-        category: text('category'),
-        status: text('status'),
-        isEnabled: text('isEnabled') === 'Yes',
-        configValues: {},
-      })
-        .then(() => loadOverview())
-        .then(() => toast.success('Integration settings saved.'))
-        .catch(() => toast.error('Integration settings save failed.'))
-      return
-    }
-
-    if (activeSetup === 'Rent reminders (SMS)') {
-      const parseDays = (value: string) => value
-        .split(',')
-        .map((item) => Number(item.trim()))
-        .filter((item) => Number.isFinite(item) && item > 0)
-      const enabled = text('enabled') === 'Yes'
-
-      Promise.all([
-        settingsApi.updateSystemSettings([{
-          key: 'sms_reminders.config',
-          group: 'sms_reminders',
-          value: {
-            enabled,
-            beforeDueDays: parseDays(text('beforeDueDays')),
-            overdueOffsets: parseDays(text('overdueOffsets')),
-            finalWarningOffset: Number(text('finalWarningOffset')) || 14,
-          },
-          valueType: 'json',
-          isSensitive: false,
-        }]),
-        settingsApi.saveIntegration({
-          providerKey: 'africastalking',
-          providerName: "Africa's Talking SMS",
-          category: 'SMS',
-          status: enabled ? 'Connected' : 'Pending',
-          isEnabled: enabled,
-          configValues: {
-            username: text('username'),
-            apiKey: text('apiKey'),
-            senderId: text('senderId'),
-          },
-        }),
-      ])
-        .then(() => loadOverview())
-        .then(() => toast.success('Rent reminder settings saved.'))
-        .catch(() => toast.error('Rent reminder settings save failed.'))
-      return
-    }
 
     const settingMeta = settingKeys[activeSetup]
     if (!settingMeta) return
@@ -440,24 +263,17 @@ export function SettingsPage() {
 
   const setupCards = useMemo(
     () => setupSections.map((section) => {
-      if (section.title === 'Integrations' && overview?.integrations.length) {
-        const connected = overview.integrations.filter((integration) => integration.status === 'Connected').length
+      if (section.title === 'Rent Collection Automation') {
+        const setting = overview?.settings.find((candidate) => candidate.key === 'rent_collection.recipients')
+        const recipients = valueObject(setting) as { enabled?: boolean }
+        const smsIntegration = overview?.integrations.find((candidate) => candidate.providerKey === 'africastalking')
+        const emailIntegration = overview?.integrations.find((candidate) => candidate.providerKey === 'smtp')
         return {
           ...section,
-          status: connected ? 'Configured' : 'Pending',
-          items: overview.integrations.slice(0, 3).map((integration) => `${integration.providerName}: ${integration.status}`),
-        }
-      }
-      if (section.title === 'Rent reminders (SMS)') {
-        const setting = overview?.settings.find((candidate) => candidate.key === 'sms_reminders.config')
-        const config = valueObject(setting) as { enabled?: boolean; beforeDueDays?: number[]; overdueOffsets?: number[]; finalWarningOffset?: number }
-        const integration = overview?.integrations.find((candidate) => candidate.providerKey === 'africastalking')
-        return {
-          ...section,
-          status: config.enabled && integration?.isEnabled ? 'Active' : 'Disabled',
+          status: recipients.enabled && (smsIntegration?.isEnabled || emailIntegration?.isEnabled) ? 'Active' : 'Disabled',
           items: [
-            integration?.isEnabled ? "Africa's Talking connected" : "Africa's Talking not connected",
-            `Reminders: ${(config.beforeDueDays || [5, 3]).join('/')} days before, ${(config.overdueOffsets || [3, 7]).join('/')} days overdue, final warning at ${config.finalWarningOffset ?? 14} days`,
+            smsIntegration?.isEnabled ? "Africa's Talking connected" : "Africa's Talking not connected",
+            emailIntegration?.isEnabled ? 'Email (SMTP) connected' : 'Email (SMTP) not connected',
           ],
         }
       }
@@ -523,14 +339,16 @@ export function SettingsPage() {
               {items.map((item) => <li key={item}>{item}</li>)}
             </ul>
             <div className="settings-card-actions">
-              <button
-                className="text-button settings-card-action"
-                onClick={() => setActiveSetup(title)}
-                type="button"
-              >
-                Configure
-              </button>
-              {title === 'Rent reminders (SMS)' ? (
+              {title === 'Rent Collection Automation' ? (
+                <NavLink className="text-button settings-card-action" to="/settings/rent-collection">
+                  Configure
+                </NavLink>
+              ) : (
+                <button className="text-button settings-card-action" onClick={() => setActiveSetup(title)} type="button">
+                  Configure
+                </button>
+              )}
+              {title === 'Rent Collection Automation' ? (
                 <button
                   className="text-button settings-card-action"
                   onClick={() => setIsTestSmsFormOpen(true)}
@@ -650,7 +468,7 @@ export function SettingsPage() {
         onClose={() => setIsUserFormOpen(false)}
         onSubmit={handleSaveUser}
       />
-      {activeSetup ? (
+      {activeSetup && setupForms[activeSetup] ? (
         <FormModal
           config={setupForms[activeSetup]}
           initialValues={activeInitialValues}

@@ -21,14 +21,15 @@ import { DashboardPage } from './modules/dashboard'
 import { DocumentsPage } from './modules/documents'
 import { WorkspaceHubPage } from './modules/hub'
 import { MaintenancePage } from './modules/maintenance'
+import { VendorsPage } from './modules/vendors'
 import { OwnersPage } from './modules/owners'
 import { PaymentsPage } from './modules/payments'
 import { PlatformConsolePage } from './modules/platform'
 import { PropertiesPage, UnitDetailPage, UnitsPage } from './modules/properties'
-import { propertiesApi } from './modules/properties'
+import { decommissionProperty, propertiesApi, reactivateProperty } from './modules/properties'
 import { ReportsPage } from './modules/reports'
 import { SalesPage } from './modules/sales'
-import { SettingsPage } from './modules/settings'
+import { RentCollectionPage, SettingsPage } from './modules/settings'
 import { TenantsPage } from './modules/tenants'
 import type { FormValues, PropertyRecord } from './types'
 
@@ -166,6 +167,22 @@ function EstateFlowApp() {
       documents: existing?.documents || 0,
       image: files[0] ? URL.createObjectURL(files[0]) : existing?.image || '',
       notes: text('description') || existing?.notes || 'New property record.',
+      internetReady: text('internetReady') ? text('internetReady') === 'Yes' : existing?.internetReady || false,
+      sewerType: text('sewerType') || existing?.sewerType || null,
+      amenities: existing?.amenities || [],
+      amenityIds: text('amenityIds').split(',').filter(Boolean).map(Number),
+      utilityChargeTypes: text('utilityChargeTypes').split(',').filter(Boolean),
+      utilityPrices: (() => {
+        const checkedTypes = text('utilityChargeTypes').split(',').filter(Boolean)
+        const priceByType: Record<string, string> = { Water: 'waterPrice', Garbage: 'garbagePrice', Security: 'securityPrice', Other: 'otherPrice' }
+        const prices: Record<string, number> = {}
+        checkedTypes.forEach((chargeType) => {
+          const fieldName = priceByType[chargeType]
+          const raw = fieldName ? text(fieldName) : ''
+          if (raw && Number(raw) > 0) prices[chargeType] = Number(raw)
+        })
+        return prices
+      })(),
     }
 
     const previousProperties = properties
@@ -232,6 +249,24 @@ function EstateFlowApp() {
       })
   }
 
+  function handleDecommissionProperty(propertyId: string) {
+    decommissionProperty(propertyId)
+      .then(({ data }) => {
+        setProperties((current) => current.map((property) => property.id === propertyId ? data : property))
+        toast.success('Property decommissioned. It and its units no longer show as available.')
+      })
+      .catch((error) => toast.error(apiErrorMessage(error, 'Property could not be decommissioned.')))
+  }
+
+  function handleReactivateProperty(propertyId: string) {
+    reactivateProperty(propertyId)
+      .then(({ data }) => {
+        setProperties((current) => current.map((property) => property.id === propertyId ? data : property))
+        toast.success('Property reactivated. Review its units\' availability before listing it again.')
+      })
+      .catch((error) => toast.error(apiErrorMessage(error, 'Property could not be reactivated.')))
+  }
+
   function toggleNavigation() {
     if (isMobileViewport) {
       setIsSidebarOpen((current) => !current)
@@ -285,9 +320,12 @@ function EstateFlowApp() {
               <ProtectedRoute permission="property:read" user={user}>
                 <PropertiesPage
                   canDeleteProperty={canDeleteProperty}
+                  canUpdateProperty={canUpdateProperty}
                   properties={properties}
                   selectedProperty={selectedProperty}
+                  onDecommissionProperty={handleDecommissionProperty}
                   onDeleteProperty={handleDeleteProperty}
+                  onReactivateProperty={handleReactivateProperty}
                   onSelectProperty={setSelectedPropertyId}
                   onSaveProperty={handleSaveProperty}
                 />
@@ -332,9 +370,11 @@ function EstateFlowApp() {
           <Route path="/payments" element={<ProtectedRoute permission="payment:read" user={user}><PaymentsPage currentUserName={user.name} user={user} /></ProtectedRoute>} />
           <Route path="/accounting" element={<ProtectedRoute permission="accounting:read" user={user}><AccountingPage user={user} /></ProtectedRoute>} />
           <Route path="/maintenance" element={<ProtectedRoute permission="maintenance:read" user={user}><MaintenancePage user={user} /></ProtectedRoute>} />
+          <Route path="/vendors" element={<ProtectedRoute permission="maintenance:read" user={user}><VendorsPage user={user} /></ProtectedRoute>} />
           <Route path="/documents" element={<ProtectedRoute permission="document:read" user={user}><DocumentsPage user={user} /></ProtectedRoute>} />
           <Route path="/reports" element={<ProtectedRoute permission="report:read" user={user}><ReportsPage user={user} /></ProtectedRoute>} />
           <Route path="/settings" element={<ProtectedRoute permission="role:manage" user={user}><SettingsPage /></ProtectedRoute>} />
+          <Route path="/settings/rent-collection" element={<ProtectedRoute permission="role:manage" user={user}><RentCollectionPage /></ProtectedRoute>} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </main>

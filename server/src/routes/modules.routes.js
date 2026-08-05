@@ -139,6 +139,19 @@ export const maintenanceRouter = crudRouter({
   validate: validateBody({ required: ['unitId', 'category', 'description'] }),
 })
 
+// A dedicated "just mark it resolved" action, separate from the full-record PUT above: it
+// only ever needs a status flip plus an optional note, and going through the full-record
+// route would force sending unitId/category/description back in from the row's already
+// slightly lossy list-view values just to satisfy that route's validation.
+maintenanceRouter.patch('/:id/resolve', requirePermission(permissions.MAINTENANCE_WRITE), async (req, res) => {
+  const record = await updateMaintenanceRequest(resolveOrgScope(req), req.params.id, {
+    status: 'Closed',
+    resolutionNotes: req.body.resolutionNotes,
+  })
+  if (!record) return res.status(404).json({ message: 'Maintenance request not found.' })
+  return res.json(record)
+})
+
 export const reportsRouter = crudRouter({
   create: createReportPreset,
   list: listReportPresets,

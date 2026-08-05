@@ -23,6 +23,8 @@ type UnitOccupancy = {
   bedrooms: number
   bathrooms: number
   rentAmount: number
+  securityDeposit: number | null
+  billingFrequency: string
   salePrice: number | null
   availabilityStatus: string
   isActive: boolean
@@ -432,7 +434,14 @@ export function UnitDetailPage({ user }: { user: User | null }) {
       <FormModal
         key={`lease-${leaseFormKey}`}
         config={leaseConfig}
-        initialValues={{ unitId: `${unit.id} - ${unit.property} ${unit.unitNumber}`, tenantId: leaseTenantPrefill, status: 'Active' }}
+        initialValues={{
+          unitId: `${unit.id} - ${unit.property} ${unit.unitNumber}`,
+          tenantId: leaseTenantPrefill,
+          status: 'Active',
+          rentAmount: String(unit.rentAmount ?? ''),
+          securityDeposit: String(unit.securityDeposit ?? ''),
+          billingFrequency: unit.billingFrequency || 'Monthly',
+        }}
         isOpen={isLeaseFormOpen}
         onClose={() => setIsLeaseFormOpen(false)}
         onSubmit={(values) => {
@@ -598,8 +607,8 @@ export function UnitDetailPage({ user }: { user: User | null }) {
       <ConfirmModal
         isOpen={Boolean(pendingDelete)}
         itemName={pendingDelete?.label || ''}
-        warning={pendingDelete?.type === 'unit' && unit.currentTenant
-          ? 'This unit has an active tenant and lease on file. Deletion will fail until the lease is ended.'
+        warning={pendingDelete?.type === 'unit'
+          ? 'If this unit has ever had a lease or sale on record - even one that already ended - the delete will fail, since that history is kept rather than erased. Set its availability to "Archived" or "OffMarket" instead if you want to retire it.'
           : undefined}
         onCancel={() => setPendingDelete(null)}
         onConfirm={() => {

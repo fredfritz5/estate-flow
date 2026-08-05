@@ -31,6 +31,13 @@ export type PropertyRecord = {
   documents: number
   image: string
   notes: string
+  internetReady?: boolean
+  sewerType?: string | null
+  amenities?: { id: number; name: string }[]
+  amenityIds?: number[]
+  utilityChargeTypes?: string[]
+  utilityPrices?: Record<string, number>
+  isActive?: boolean
 }
 
 export type NavItem = {
@@ -101,6 +108,7 @@ export type FormFieldType =
   | 'datetime-local'
   | 'select'
   | 'searchable-select'
+  | 'checkbox-group'
   | 'textarea'
   | 'file'
 
@@ -122,6 +130,12 @@ export type FormFieldConfig = {
   prefillValues?: Record<string, string>
   defaultValue?: string
   readOnly?: boolean
+  /** Only render/require this field when another field's current value is in this list, or
+   * (for a checkbox-group's comma-joined value) contains this one token. */
+  visibleWhen?: { field: string; in: string[] } | { field: string; includes: string }
+  /** Name of another field whose value selects this field's option set from `optionsByDependency`. */
+  dependsOn?: string
+  optionsByDependency?: Record<string, string[]>
 }
 
 export type FormConfig = {

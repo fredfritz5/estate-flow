@@ -1,5 +1,5 @@
 import { useRef } from 'react'
-import { ArrowRight, Check, LogIn, ShieldCheck } from 'lucide-react'
+import { ArrowRight, Check, LogIn } from 'lucide-react'
 import { NavLink } from 'react-router-dom'
 import { gsap, useGSAP, prefersReducedMotion } from '../../utils/motion'
 import heroEstate from '../../assets/hero-estate.jpg'
@@ -69,32 +69,20 @@ export function Hero() {
         <div className="hero-overlay absolute inset-0" />
       </div>
 
-      <div className="mx-auto grid max-w-7xl grid-cols-1 items-center gap-14 px-6 pt-40 lg:grid-cols-[1.05fr_1fr] lg:pt-48">
+      <div className="mx-auto flex max-w-6xl flex-col items-center px-6 pt-40 text-center lg:pt-48">
         <div className="text-white" ref={textRef}>
-          <div
-            className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/10 px-3.5 py-1.5 text-xs tracking-wide backdrop-blur"
-            data-hero-el
-          >
-            <ShieldCheck className="h-3.5 w-3.5 text-[color:var(--gold)]" />
-            <span className="uppercase text-white/85">Multi-tenant property operations platform</span>
-          </div>
-
-          <h1 className="mt-6 max-w-3xl text-[42px] font-medium leading-[1.05] sm:text-6xl lg:text-[64px]" data-hero-el>
-            Rent, water, garbage, security.
-            <br />
-            Billed separately, chased automatically.
-            <span className="mt-2 block font-normal italic text-[color:var(--gold)]">
-              From one operations platform.
-            </span>
+          <h1 className="mx-auto max-w-4xl text-[34px] font-medium leading-[1.15] sm:text-5xl lg:text-[52px]" data-hero-el>
+            Rent, water, garbage, security. Billed separately, chased automatically.{' '}
+            <span className="font-normal italic text-[color:var(--gold)]">From one operations platform.</span>
           </h1>
 
-          <p className="mt-7 max-w-xl text-lg leading-relaxed text-white/80" data-hero-el>
-            EstateFlow brings your entire rental operation together — properties, units, tenants,
-            payments, maintenance, and accounting — with automated SMS reminders and a clear line
+          <p className="mx-auto mt-7 max-w-xl text-lg leading-relaxed text-white/80" data-hero-el>
+            EstateFlow brings your entire rental operation together (properties, units, tenants,
+            payments, maintenance, and accounting) with automated SMS reminders and a clear line
             between what a tenant pays and what an owner actually nets.
           </p>
 
-          <div className="mt-9 flex flex-wrap items-center gap-3" data-hero-el>
+          <div className="mt-9 flex flex-wrap items-center justify-center gap-3" data-hero-el>
             <NavLink
               className="inline-flex items-center gap-2 rounded-full bg-brand-gradient px-6 py-3.5 font-medium text-white shadow-glow transition hover:translate-y-[-1px]"
               to="/signup"
@@ -109,7 +97,7 @@ export function Hero() {
             </NavLink>
           </div>
 
-          <div className="mt-10 flex flex-wrap items-center gap-6 text-xs text-white/70" data-hero-el>
+          <div className="mt-10 flex flex-wrap items-center justify-center gap-6 text-xs text-white/70" data-hero-el>
             <div className="flex items-center gap-2">
               <Check className="h-4 w-4 text-[color:var(--gold)]" /> No credit card required
             </div>
@@ -122,7 +110,7 @@ export function Hero() {
           </div>
         </div>
 
-        <div className="relative" ref={dashRef}>
+        <div className="relative mt-16 w-full max-w-4xl" ref={dashRef}>
           <DashboardMock />
         </div>
       </div>

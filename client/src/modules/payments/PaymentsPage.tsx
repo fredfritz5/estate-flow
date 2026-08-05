@@ -1,5 +1,6 @@
 import { ModuleWorkspacePage } from '../../components/ModuleWorkspacePage'
 import { hasPermission } from '../../auth/permissions'
+import { BillingLedgerPanel } from './BillingLedgerPanel'
 import { CollectionSummaryStrip } from './CollectionSummaryStrip'
 import { CollectionsByProperty } from './CollectionsByProperty'
 import { CollectionsStatusPanel } from './CollectionsStatusPanel'
@@ -25,6 +26,9 @@ export function PaymentsPage({ currentUserName, user }: { currentUserName?: stri
       </section>
       <section className="module-page-grid page-section">
         <CollectionsStatusPanel />
+      </section>
+      <section className="module-page-grid page-section">
+        <BillingLedgerPanel />
       </section>
       {canViewOwnerPayouts ? (
         <section className="module-page-grid page-section">

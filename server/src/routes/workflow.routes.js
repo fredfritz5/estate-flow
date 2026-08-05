@@ -3,6 +3,8 @@ import { requireAuth, requirePermission, resolveOrgScope } from '../middleware/a
 import { validateBody } from '../middleware/validate.js'
 import { permissions } from '../security/permissions.js'
 import { getCollectionSummaryByChargeType, listCollectionsStatus } from '../repositories/reminder.repository.js'
+import { listUnitBillingLedger } from '../repositories/billing.repository.js'
+import { createTrigger, deleteTrigger, listTriggers, reorderTriggers, updateTrigger } from '../repositories/automation.repository.js'
 import { runReminderSweepForAllOrganizations, runReminderSweepForOrganization } from '../services/smsReminder.service.js'
 import {
   createNotification,
@@ -11,6 +13,7 @@ import {
   createVendorBill,
   createVendorPayment,
   createWorkOrderQuote,
+  deleteVendor,
   deleteWorkOrderQuote,
   createWorkOrder,
   generateOwnerStatement,
@@ -26,6 +29,8 @@ import {
   listVendorPayments,
   listWorkOrderQuotes,
   listWorkOrders,
+  sendManualNotification,
+  updateVendor,
   updateWorkOrder,
   updateWorkOrderQuote,
 } from '../repositories/workflow.repository.js'
@@ -65,6 +70,29 @@ workflowRouter.get('/maintenance/vendors', requirePermission(permissions.MAINTEN
 
 workflowRouter.post('/maintenance/vendors', requirePermission(permissions.MAINTENANCE_WRITE), validateBody({ required: ['name', 'serviceCategory'], nonNegative: ['performanceRating'] }), async (req, res) => {
   res.status(201).json(await createVendor(resolveOrgScope(req), req.body))
+})
+
+workflowRouter.put('/maintenance/vendors/:id', requirePermission(permissions.MAINTENANCE_WRITE), validateBody({ required: ['name', 'serviceCategory'], nonNegative: ['performanceRating'] }), async (req, res) => {
+  const vendor = await updateVendor(resolveOrgScope(req), req.params.id, req.body)
+  if (!vendor) return res.status(404).json({ message: 'Vendor not found.' })
+  return res.json(vendor)
+})
+
+workflowRouter.delete('/maintenance/vendors/:id', requirePermission(permissions.MAINTENANCE_WRITE), async (req, res, next) => {
+  try {
+    const deleted = await deleteVendor(resolveOrgScope(req), req.params.id)
+    if (!deleted) return res.status(404).json({ message: 'Vendor not found.' })
+    return res.status(204).end()
+  } catch (error) {
+    // Same "keep history, don't erase it" pattern already used for units/properties -
+    // a friendlier message than the generic error handler's for the FK-blocked case.
+    if (error.code === 'ER_ROW_IS_REFERENCED_2') {
+      return res.status(400).json({
+        message: 'This vendor has work order or bill history on file, so it can’t be permanently deleted. Set the vendor to inactive instead to retire it while keeping its records intact.',
+      })
+    }
+    return next(error)
+  }
 })
 
 workflowRouter.get('/maintenance/quotes', requirePermission(permissions.MAINTENANCE_READ), async (req, res) => {
@@ -147,6 +175,10 @@ workflowRouter.post('/notifications', async (req, res) => {
   res.status(201).json(await createNotification(resolveOrgScope(req), req.body))
 })
 
+workflowRouter.post('/notifications/send-manual', requirePermission(permissions.PAYMENT_WRITE), validateBody({ required: ['tenantId', 'channel', 'body'], enums: { channel: ['SMS', 'Email', 'Both'] } }), async (req, res) => {
+  res.status(201).json(await sendManualNotification(resolveOrgScope(req), req.body))
+})
+
 workflowRouter.get('/rent-collection/status', requirePermission(permissions.PAYMENT_READ), async (req, res) => {
   const data = await listCollectionsStatus(resolveOrgScope(req))
   res.json({ data, total: data.length })
@@ -155,6 +187,39 @@ workflowRouter.get('/rent-collection/status', requirePermission(permissions.PAYM
 workflowRouter.get('/rent-collection/summary', requirePermission(permissions.PAYMENT_READ), async (req, res) => {
   const data = await getCollectionSummaryByChargeType(resolveOrgScope(req), { month: req.query.month })
   res.json({ data })
+})
+
+workflowRouter.get('/billing/ledger', requirePermission(permissions.PAYMENT_READ), async (req, res) => {
+  const data = await listUnitBillingLedger(resolveOrgScope(req))
+  res.json({ data, total: data.length })
+})
+
+workflowRouter.get('/automation/triggers', requirePermission(permissions.PAYMENT_READ), async (req, res) => {
+  const data = await listTriggers(resolveOrgScope(req))
+  res.json({ data, total: data.length })
+})
+
+workflowRouter.post('/automation/triggers', requirePermission(permissions.PAYMENT_WRITE), validateBody({ required: ['label'] }), async (req, res) => {
+  res.status(201).json(await createTrigger(resolveOrgScope(req), req.body))
+})
+
+workflowRouter.put('/automation/triggers/reorder', requirePermission(permissions.PAYMENT_WRITE), async (req, res) => {
+  const orderedIds = Array.isArray(req.body.orderedIds) ? req.body.orderedIds : []
+  if (!orderedIds.length) return res.status(400).json({ message: 'orderedIds is required.' })
+  const data = await reorderTriggers(resolveOrgScope(req), orderedIds)
+  res.json({ data, total: data.length })
+})
+
+workflowRouter.put('/automation/triggers/:id', requirePermission(permissions.PAYMENT_WRITE), validateBody({ required: ['label'] }), async (req, res) => {
+  const trigger = await updateTrigger(resolveOrgScope(req), req.params.id, req.body)
+  if (!trigger) return res.status(404).json({ message: 'Reminder point not found.' })
+  return res.json(trigger)
+})
+
+workflowRouter.delete('/automation/triggers/:id', requirePermission(permissions.PAYMENT_WRITE), async (req, res) => {
+  const deleted = await deleteTrigger(resolveOrgScope(req), req.params.id)
+  if (!deleted) return res.status(404).json({ message: 'Reminder point not found.' })
+  return res.status(204).end()
 })
 
 // Manual "run now" trigger for the SMS reminder sweep, gated to Super Administrators so QA

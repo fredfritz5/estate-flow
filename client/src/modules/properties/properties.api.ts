@@ -7,3 +7,7 @@ export const propertiesApi = createResourceClient<PropertyRecord>('/properties')
 export const unitsApi = createResourceClient<UnitDto>('/units')
 export const updateUnitAvailability = (unitId: number, availabilityStatus: string) =>
   apiClient.patch(`/units/${unitId}/availability`, { availabilityStatus })
+export const decommissionProperty = (propertyId: string) =>
+  apiClient.patch<PropertyRecord>(`/properties/${propertyId}/decommission`)
+export const reactivateProperty = (propertyId: string) =>
+  apiClient.patch<PropertyRecord>(`/properties/${propertyId}/reactivate`)

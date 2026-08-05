@@ -1,4 +1,4 @@
-import { Bath, BedDouble, CheckCircle2, Edit3, LayoutGrid, MapPin, Trash2 } from 'lucide-react'
+import { Archive, ArchiveRestore, CheckCircle2, Edit3, LayoutGrid, MapPin, Trash2 } from 'lucide-react'
 import { NavLink } from 'react-router-dom'
 import { apiAssetUrl } from '../../api/http'
 import type { PropertyRecord } from '../../types'
@@ -50,14 +50,6 @@ export function FeaturedInventory({
                 {listing.location}
               </p>
               <div className="property-meta">
-                <span>
-                  <BedDouble size={16} />
-                  {listing.beds}
-                </span>
-                <span>
-                  <Bath size={16} />
-                  {listing.baths}
-                </span>
                 <strong>{listing.price}</strong>
               </div>
               <NavLink className="text-button property-units-link" to={`/properties/${listing.id}/units`}>
@@ -137,12 +129,16 @@ export function PropertyDetail({
 }
 
 export function PropertySnapshot({
+  onDecommission,
   onDelete,
   onEdit,
+  onReactivate,
   property,
 }: {
+  onDecommission?: () => void
   onDelete?: () => void
   onEdit?: () => void
+  onReactivate?: () => void
   property: PropertyRecord | undefined
 }) {
   if (!property) {
@@ -175,12 +171,24 @@ export function PropertySnapshot({
           <p>{property.notes}</p>
         </div>
         <PropertyFacts property={property} />
-        {onEdit || onDelete ? (
+        {onEdit || onDelete || onDecommission || onReactivate ? (
           <div className="record-actions">
             {onEdit ? (
               <button className="secondary-action" onClick={onEdit} type="button">
                 <Edit3 size={17} />
                 Edit property
+              </button>
+            ) : null}
+            {property.status === 'Decommissioned' && onReactivate ? (
+              <button className="secondary-action" onClick={onReactivate} type="button">
+                <ArchiveRestore size={17} />
+                Reactivate
+              </button>
+            ) : null}
+            {property.status !== 'Decommissioned' && onDecommission ? (
+              <button className="secondary-action" onClick={onDecommission} type="button">
+                <Archive size={17} />
+                Decommission
               </button>
             ) : null}
             {onDelete ? (
@@ -196,7 +204,14 @@ export function PropertySnapshot({
   )
 }
 
+function money(value: number) {
+  return `KES ${new Intl.NumberFormat('en-KE').format(value)}`
+}
+
 export function PropertyFacts({ property }: { property: PropertyRecord }) {
+  const billableUtilities = ['Rent', ...(property.utilityChargeTypes || [])]
+  const utilityPrices = property.utilityPrices || {}
+  const pricedUtilities = Object.entries(utilityPrices).filter(([, amount]) => amount > 0)
   return (
     <dl className="property-facts">
       <div>
@@ -215,6 +230,26 @@ export function PropertyFacts({ property }: { property: PropertyRecord }) {
         <dt>Documents</dt>
         <dd>{property.documents}</dd>
       </div>
+      <div>
+        <dt>Billable utilities</dt>
+        <dd>{billableUtilities.join(', ')}</dd>
+      </div>
+      {pricedUtilities.length ? (
+        <div className="wide-fact">
+          <dt>Utility prices (per unit, per period)</dt>
+          <dd>{pricedUtilities.map(([chargeType, amount]) => `${chargeType} ${money(amount)}`).join(' · ')}</dd>
+        </div>
+      ) : null}
+      <div>
+        <dt>Internet / Sewer</dt>
+        <dd>{property.internetReady ? 'Internet ready' : 'No internet'} · {property.sewerType || 'Not set'}</dd>
+      </div>
+      {property.amenities?.length ? (
+        <div className="wide-fact">
+          <dt>Amenities</dt>
+          <dd>{property.amenities.map((amenity) => amenity.name).join(', ')}</dd>
+        </div>
+      ) : null}
     </dl>
   )
 }

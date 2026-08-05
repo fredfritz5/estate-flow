@@ -91,7 +91,7 @@ export function DashboardPage({
 
       <section className="content-grid">
         <FeaturedInventory
-          properties={properties}
+          properties={properties.filter((property) => property.status !== 'Decommissioned')}
           selectedPropertyId={selectedPropertyId}
           onSelectProperty={onSelectProperty}
         />

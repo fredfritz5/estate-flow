@@ -1,4 +1,4 @@
 export { PropertiesPage } from './PropertiesPage'
 export { UnitDetailPage } from './UnitDetailPage'
 export { UnitsPage } from './UnitsPage'
-export { propertiesApi, unitsApi, updateUnitAvailability } from './properties.api'
+export { decommissionProperty, propertiesApi, reactivateProperty, unitsApi, updateUnitAvailability } from './properties.api'

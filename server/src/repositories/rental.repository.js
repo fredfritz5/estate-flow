@@ -70,12 +70,27 @@ function mapUnit(row) {
     propertyId: row.property_id,
     property: row.property_title,
     unitType: row.unit_type,
+    unitCategory: row.unit_category,
+    unitSubtype: row.unit_subtype,
     listingType: row.listing_type,
     unitNumber: row.unit_number,
+    blockWing: row.block_wing || null,
     bedrooms: row.bedrooms,
     bathrooms: row.bathrooms,
+    toilets: row.toilets === null ? null : Number(row.toilets),
+    kitchens: row.kitchens === null ? null : Number(row.kitchens),
+    balconies: row.balconies === null ? null : Number(row.balconies),
+    furnishing: row.furnishing || null,
+    yearBuilt: row.year_built || null,
+    unitOrientation: row.unit_orientation || null,
+    areaSqm: row.area_sqm === null ? null : toNumber(row.area_sqm),
     rentAmount: toNumber(row.rent_amount),
     salePrice: row.sale_price === null ? null : toNumber(row.sale_price),
+    securityDeposit: row.security_deposit === null ? null : toNumber(row.security_deposit),
+    serviceCharge: row.service_charge === null ? null : toNumber(row.service_charge),
+    billingFrequency: row.billing_frequency || null,
+    waterMeterNumber: row.water_meter_number || null,
+    electricityMeterNumber: row.electricity_meter_number || null,
     availabilityStatus: row.availability_status,
     isActive: Boolean(row.is_active),
     currentTenantId: row.current_tenant_id || null,
@@ -324,7 +339,8 @@ export async function listVisibleVacancies(organizationId, user, filters = {}) {
 export async function findUnitOccupancy(organizationId, unitId) {
   const orgClause = organizationId != null ? 'AND u.organization_id = ?' : ''
   const [rows] = await db.execute(
-    `SELECT u.*, p.title AS property_title, l.id AS active_lease_id,
+    `SELECT u.*, p.title AS property_title, p.internet_ready AS property_internet_ready,
+      p.sewer_type AS property_sewer_type, l.id AS active_lease_id,
       t.id AS current_tenant_id, t.full_name AS current_tenant,
       t.email AS current_tenant_email, t.phone AS current_tenant_phone,
       t.national_id_number AS current_tenant_national_id
@@ -337,47 +353,102 @@ export async function findUnitOccupancy(organizationId, unitId) {
     organizationId != null ? [unitId, organizationId] : [unitId],
   )
   if (!rows[0]) return null
-  return mapUnit(rows[0])
+  const unit = mapUnit(rows[0])
+  // Amenities, internet readiness, and sewer type live on the property and apply to every
+  // unit under it - surfaced here read-only so a unit's detail view can show what it
+  // inherits, without duplicating the data per unit.
+  unit.propertyInternetReady = Boolean(rows[0].property_internet_ready)
+  unit.propertySewerType = rows[0].property_sewer_type || null
+  const [amenityRows] = await db.execute(
+    `SELECT a.id, a.name FROM property_amenities pa JOIN amenities a ON a.id = pa.amenity_id
+     WHERE pa.property_id = ? ORDER BY a.name`,
+    [unit.propertyId],
+  )
+  unit.propertyAmenities = amenityRows.map((row) => ({ id: row.id, name: row.name }))
+  return unit
+}
+
+const UNIT_WRITE_FIELDS = [
+  { column: 'property_id', read: (u) => u.propertyId },
+  { column: 'unit_type', read: (u) => u.unitType || 'Apartment' },
+  { column: 'unit_category', read: (u) => u.unitCategory || 'Residential' },
+  { column: 'unit_subtype', read: (u) => u.unitSubtype ?? null },
+  { column: 'listing_type', read: (u) => u.listingType || 'ForRent' },
+  { column: 'unit_number', read: (u) => u.unitNumber },
+  { column: 'block_wing', read: (u) => u.blockWing ?? null },
+  { column: 'bedrooms', read: (u) => u.bedrooms || 0 },
+  { column: 'bathrooms', read: (u) => u.bathrooms || 0 },
+  { column: 'toilets', read: (u) => u.toilets ?? null },
+  { column: 'kitchens', read: (u) => u.kitchens ?? null },
+  { column: 'balconies', read: (u) => u.balconies ?? null },
+  { column: 'furnishing', read: (u) => u.furnishing || null },
+  { column: 'year_built', read: (u) => u.yearBuilt || null },
+  { column: 'unit_orientation', read: (u) => u.unitOrientation || null },
+  { column: 'area_sqm', read: (u) => u.areaSqm ?? null },
+  { column: 'rent_amount', read: (u) => u.rentAmount ?? null },
+  { column: 'sale_price', read: (u) => u.salePrice ?? null },
+  { column: 'currency', read: (u) => u.currency || 'KES' },
+  { column: 'security_deposit', read: (u) => u.securityDeposit ?? null },
+  { column: 'service_charge', read: (u) => u.serviceCharge ?? null },
+  { column: 'billing_frequency', read: (u) => u.billingFrequency || 'Monthly' },
+  { column: 'water_meter_number', read: (u) => u.waterMeterNumber || null },
+  { column: 'electricity_meter_number', read: (u) => u.electricityMeterNumber || null },
+  { column: 'availability_status', read: (u) => u.availabilityStatus || 'Vacant' },
+]
+
+// Shared by createUnit and createUnitsBulk so there's exactly one place that knows the
+// unit column list - accepts either the pool (single insert) or a transaction connection
+// (bulk insert), matching the connection-as-optional-param pattern used elsewhere (e.g.
+// refreshUnitAvailability).
+async function insertUnitRow(connection, organizationId, unit) {
+  const columns = ['organization_id', ...UNIT_WRITE_FIELDS.map((f) => f.column), 'is_active']
+  const values = [organizationId, ...UNIT_WRITE_FIELDS.map((f) => f.read(unit)), unit.isActive === false ? 0 : 1]
+  const [result] = await connection.execute(
+    `INSERT INTO units (${columns.join(', ')}) VALUES (${columns.map(() => '?').join(', ')})`,
+    values,
+  )
+  return result.insertId
 }
 
 export async function createUnit(organizationId, unit) {
-  const [result] = await db.execute(
-    `INSERT INTO units
-      (organization_id, property_id, unit_type, listing_type, unit_number, bedrooms, bathrooms, rent_amount, sale_price, currency, availability_status, is_active)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    [
-      organizationId,
-      unit.propertyId,
-      unit.unitType || 'Apartment',
-      unit.listingType || 'ForRent',
-      unit.unitNumber,
-      unit.bedrooms || 0,
-      unit.bathrooms || 0,
-      unit.rentAmount ?? null,
-      unit.salePrice ?? null,
-      unit.currency || 'KES',
-      unit.availabilityStatus || 'Vacant',
-      unit.isActive === false ? 0 : 1,
-    ],
-  )
-  return findUnitOccupancy(organizationId, result.insertId)
+  const insertId = await insertUnitRow(db, organizationId, unit)
+  return findUnitOccupancy(organizationId, insertId)
+}
+
+// Bulk-creates units that share every attribute except unit number and subtype - one
+// property, category, pricing, etc. entered once, then a batch of otherwise-identical
+// units. All-or-nothing: a bad row rolls back the whole batch rather than leaving a
+// half-created set the user has to reconcile by hand.
+export async function createUnitsBulk(organizationId, { template, rows }) {
+  const connection = await db.getConnection()
+  try {
+    await connection.beginTransaction()
+    let created = 0
+    for (const row of rows) {
+      await insertUnitRow(connection, organizationId, { ...template, unitNumber: row.unitNumber, unitSubtype: row.unitSubtype })
+      created += 1
+    }
+    await connection.commit()
+    return created
+  } catch (error) {
+    await connection.rollback()
+    throw error
+  } finally {
+    connection.release()
+  }
 }
 
 export async function updateUnit(organizationId, id, unit) {
   const where = organizationId != null ? 'AND organization_id = ?' : ''
-  const params = [
-    unit.propertyId, unit.unitType || 'Apartment', unit.listingType || 'ForRent', unit.unitNumber,
-    unit.bedrooms || 0, unit.bathrooms || 0, unit.rentAmount ?? null, unit.salePrice ?? null,
-    unit.currency || 'KES', unit.availabilityStatus || 'Vacant', id,
-  ]
+  const params = [...UNIT_WRITE_FIELDS.map((f) => f.read(unit)), id]
   if (organizationId != null) params.push(organizationId)
   const [result] = await db.execute(
-    `UPDATE units SET property_id = ?, unit_type = ?, listing_type = ?, unit_number = ?, bedrooms = ?, bathrooms = ?,
-      rent_amount = ?, sale_price = ?, currency = ?, availability_status = ?
+    `UPDATE units SET ${UNIT_WRITE_FIELDS.map((f) => `${f.column} = ?`).join(', ')}
      WHERE id = ? ${where}`,
     params,
   )
-  return result.affectedRows ? findUnitOccupancy(organizationId, id) : null
+  if (!result.affectedRows) return null
+  return findUnitOccupancy(organizationId, id)
 }
 
 export async function deleteUnit(organizationId, id) {
@@ -439,6 +510,76 @@ export async function createTenant(organizationId, tenant) {
   )
   const tenants = await listTenants(organizationId)
   return tenants.find((row) => row.id === result.insertId)
+}
+
+// Every tenant now gets created together with the lease that actually places them in a
+// unit - no standalone "unit-less" tenant records. One transaction (not two sequential API
+// calls) so a tenant can never exist without the lease that justifies it: if the lease insert
+// fails, the tenant insert rolls back with it. Mirrors createLease's own unit-availability
+// and no-existing-active-lease checks rather than calling createLease itself, since that
+// function manages its own connection/transaction and isn't set up to share one.
+export async function createTenantWithLease(organizationId, payload) {
+  const connection = await db.getConnection()
+  try {
+    await connection.beginTransaction()
+    const unitOrgClause = organizationId != null ? 'AND organization_id = ?' : ''
+    const [unitRows] = await connection.execute(
+      `SELECT listing_type FROM units WHERE id = ? ${unitOrgClause} FOR UPDATE`,
+      organizationId != null ? [payload.unitId, organizationId] : [payload.unitId],
+    )
+    if (!unitRows[0]) throw httpError(404, 'Selected unit was not found.')
+    if (unitRows[0].listing_type === 'ForSale') throw httpError(400, 'Selected unit is not listed for rent.')
+
+    const [activeRows] = await connection.execute(
+      `SELECT id FROM leases WHERE unit_id = ? AND status IN ('Active', 'Renewed') LIMIT 1`,
+      [payload.unitId],
+    )
+    if (activeRows.length) throw httpError(409, 'This unit already has an active lease.')
+
+    const [tenantResult] = await connection.execute(
+      `INSERT INTO tenants
+        (organization_id, full_name, email, phone, national_id_number, kra_pin, emergency_contact_name, emergency_contact_phone, status)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'Active')`,
+      [
+        organizationId,
+        payload.fullName,
+        payload.email || null,
+        payload.phone || null,
+        payload.nationalIdNumber || null,
+        payload.kraPin || null,
+        payload.emergencyContactName || null,
+        payload.emergencyContactPhone || null,
+      ],
+    )
+    const tenantId = tenantResult.insertId
+
+    await connection.execute(
+      `INSERT INTO leases
+        (organization_id, tenant_id, unit_id, start_date, end_date, rent_amount, billing_frequency, security_deposit, status)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'Active')`,
+      [
+        organizationId,
+        tenantId,
+        payload.unitId,
+        payload.startDate,
+        payload.endDate,
+        payload.rentAmount,
+        payload.billingFrequency || 'Monthly',
+        payload.securityDeposit || 0,
+      ],
+    )
+
+    await connection.execute(`UPDATE units SET availability_status = 'Occupied' WHERE id = ?`, [payload.unitId])
+
+    await connection.commit()
+    const tenants = await listTenants(organizationId)
+    return tenants.find((row) => row.id === tenantId)
+  } catch (error) {
+    await connection.rollback()
+    throw error
+  } finally {
+    connection.release()
+  }
 }
 
 export async function updateTenant(organizationId, id, tenant) {
@@ -679,7 +820,7 @@ export async function terminateLease(organizationId, id, payload = {}) {
     await connection.beginTransaction()
     const orgClause = organizationId != null ? 'AND organization_id = ?' : ''
     const [rows] = await connection.execute(
-      `SELECT unit_id FROM leases WHERE id = ? ${orgClause} LIMIT 1`,
+      `SELECT unit_id, tenant_id FROM leases WHERE id = ? ${orgClause} LIMIT 1`,
       organizationId != null ? [id, organizationId] : [id],
     )
     if (!rows[0]) return null
@@ -688,6 +829,16 @@ export async function terminateLease(organizationId, id, payload = {}) {
       [payload.terminationReason || null, payload.moveOutDate || new Date().toISOString().slice(0, 10), id],
     )
     await refreshUnitAvailability(rows[0].unit_id, connection)
+    // A tenant only moves to the History tab once they have no OTHER active lease
+    // elsewhere (rare, but a tenant could hold more than one unit) - keeps tenants.status
+    // trustworthy going forward instead of a field someone has to remember to update.
+    const [otherActiveLeases] = await connection.execute(
+      `SELECT id FROM leases WHERE tenant_id = ? AND status IN ('Active', 'Renewed') LIMIT 1`,
+      [rows[0].tenant_id],
+    )
+    if (!otherActiveLeases.length) {
+      await connection.execute(`UPDATE tenants SET status = 'Former' WHERE id = ?`, [rows[0].tenant_id])
+    }
     await connection.commit()
     const leases = await listLeases(organizationId)
     return leases.find((row) => row.id === Number(id))

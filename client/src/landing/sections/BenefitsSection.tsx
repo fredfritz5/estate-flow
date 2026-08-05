@@ -5,7 +5,7 @@ const reasons = [
   {
     icon: Clock3,
     title: 'Save time',
-    desc: 'Automate the repetitive parts of rental operations — reminders, balance tracking, and payout math — so your team spends less time on manual busywork.',
+    desc: 'Automate the repetitive parts of rental operations (reminders, balance tracking, and payout math) so your team spends less time on manual busywork.',
   },
   {
     icon: LineChart,
@@ -15,7 +15,7 @@ const reasons = [
   {
     icon: Eye,
     title: 'Complete visibility',
-    desc: 'Every property, tenant, payment, and maintenance request is visible from one workspace — and deletion is restricted to Super Administrators only.',
+    desc: 'Every property, tenant, payment, and maintenance request is visible from one workspace, and deletion is restricted to Super Administrators only.',
   },
 ]
 

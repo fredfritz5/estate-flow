@@ -3,6 +3,7 @@ import { createApp } from './app.js'
 import { env } from './config/env.js'
 import { checkDatabase } from './config/database.js'
 import { runReminderSweepForAllOrganizations } from './services/smsReminder.service.js'
+import { applyLateFees, generateDueInvoices } from './repositories/billing.repository.js'
 
 if (process.argv.includes('--check')) {
   createApp()
@@ -24,10 +25,20 @@ try {
     console.log(`EstateFlow API listening on http://localhost:${env.port}`)
   })
 
-  // Fires on one global daily schedule; each organization's own sms_reminders.config.enabled
-  // flag decides whether it participates (see smsReminder.service.js). Per-organization custom
-  // cron expressions are stored for future use but not independently scheduled yet.
+  // Fires on one global daily schedule; each organization's own rent_collection.recipients
+  // "enabled" flag decides whether it participates (see smsReminder.service.js).
   if (process.env.NODE_ENV !== 'test') {
+    // Runs an hour ahead of the reminder sweep so a rent invoice due today already exists
+    // by the time that sweep runs and can be matched against the due-today reminder stage.
+    cron.schedule('0 7 * * *', () => {
+      generateDueInvoices()
+        .then((results) => console.log('Invoice generation complete:', JSON.stringify(results)))
+        .catch((error) => console.error('Invoice generation failed:', error.message))
+      applyLateFees()
+        .then((results) => console.log('Late fee sweep complete:', JSON.stringify(results)))
+        .catch((error) => console.error('Late fee sweep failed:', error.message))
+    })
+
     cron.schedule('0 8 * * *', () => {
       runReminderSweepForAllOrganizations()
         .then((results) => console.log('SMS reminder sweep complete:', JSON.stringify(results)))

@@ -11,7 +11,7 @@ export function MissionSection() {
         </p>
         <p className="font-display text-2xl font-medium italic leading-snug sm:text-3xl" data-mission-line>
           We built EstateFlow because rental owners deserve to know exactly what they're owed, exactly
-          when a tenant was reminded, and exactly what they'll take home — without opening five
+          when a tenant was reminded, and exactly what they'll take home, without opening five
           different spreadsheets to find out.
         </p>
         <p className="mt-6 text-sm font-medium uppercase tracking-[0.2em] text-white/50" data-mission-line>

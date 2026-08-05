@@ -1,5 +1,4 @@
 import {
-  ArrowRight,
   Building2,
   CircleDollarSign,
   CreditCard,
@@ -44,14 +43,14 @@ export function ModulesSection() {
           </h2>
           <p className="mt-5 max-w-2xl text-lg text-ink-soft">
             Twelve tightly integrated modules replace a stack of spreadsheets, disconnected apps, and
-            manual workflows — so your team operates like a much larger one.
+            manual workflows, so your team operates like a much larger one.
           </p>
         </div>
 
         <div className="mt-14 grid gap-5 sm:grid-cols-2 lg:grid-cols-3" ref={gridRef}>
           {modules.map(({ icon: Icon, title, desc }) => (
             <div
-              className="surface-card group rounded-2xl p-7 transition-all duration-500 hover:-translate-y-1 hover:shadow-elev"
+              className="surface-card rounded-2xl p-7 transition-all duration-500 hover:-translate-y-1 hover:shadow-elev"
               data-module-card
               key={title}
             >
@@ -60,9 +59,6 @@ export function ModulesSection() {
               </div>
               <h3 className="mt-5 text-xl font-semibold text-ink">{title}</h3>
               <p className="mt-2 text-[15px] leading-relaxed text-ink-soft">{desc}</p>
-              <div className="mt-5 inline-flex items-center gap-1 text-sm font-medium text-[color:var(--emerald-brand)] opacity-0 transition-opacity group-hover:opacity-100">
-                Learn more <ArrowRight className="h-3.5 w-3.5" />
-              </div>
             </div>
           ))}
         </div>

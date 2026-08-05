@@ -3,6 +3,21 @@ import type { FormConfig, FormFieldConfig, FormValues } from '../types'
 import { validateForm } from '../utils/validation'
 import { ImageUploader } from './ImageUploader'
 import { SearchableSelect } from './SearchableSelect'
+import { CheckboxGroupField } from './CheckboxGroupField'
+
+function isFieldVisible(field: FormFieldConfig, values: Record<string, string>) {
+  if (!field.visibleWhen) return true
+  const currentValue = values[field.visibleWhen.field] || ''
+  if ('includes' in field.visibleWhen) {
+    return currentValue.split(',').includes(field.visibleWhen.includes)
+  }
+  return field.visibleWhen.in.includes(currentValue)
+}
+
+function fieldOptions(field: FormFieldConfig, values: Record<string, string>) {
+  if (field.dependsOn) return field.optionsByDependency?.[values[field.dependsOn]] || []
+  return field.options || []
+}
 
 export function SchemaForm({
   config,
@@ -27,14 +42,24 @@ export function SchemaForm({
 
   function handleFieldChange(field: FormFieldConfig, value: string) {
     setErrors((current) => current[field.name] ? { ...current, [field.name]: '' } : current)
-    setValues((current) => ({
-      ...current,
-      [field.name]: value,
-      ...(field.prefillTarget && field.prefillValues?.[value] !== undefined
-        ? { [field.prefillTarget]: field.prefillValues[value] }
-        : {}),
-    }))
+    setValues((current) => {
+      const next = {
+        ...current,
+        [field.name]: value,
+        ...(field.prefillTarget && field.prefillValues?.[value] !== undefined
+          ? { [field.prefillTarget]: field.prefillValues[value] }
+          : {}),
+      }
+      // A field's option set just changed underneath it (e.g. unit category changed, so the
+      // subtype list changed) — its previous selection may no longer be valid, so clear it.
+      config.fields.forEach((dependent) => {
+        if (dependent.dependsOn === field.name) next[dependent.name] = ''
+      })
+      return next
+    })
   }
+
+  const visibleFields = config.fields.filter((field) => isFieldVisible(field, values))
 
   return (
     <form
@@ -43,22 +68,24 @@ export function SchemaForm({
       onSubmit={(event) => {
         event.preventDefault()
         const formData = new FormData(event.currentTarget)
-        const values: FormValues = {}
-        config.fields.forEach((field) => {
-          values[field.name] = field.type === 'file'
+        const submittedValues: FormValues = {}
+        visibleFields.forEach((field) => {
+          submittedValues[field.name] = field.type === 'file'
             ? formData.getAll(field.name).filter((value): value is File => value instanceof File && value.size > 0)
-            : String(formData.get(field.name) || '')
+            : field.type === 'checkbox-group'
+              ? formData.getAll(field.name).join(',')
+              : String(formData.get(field.name) || '')
         })
-        const nextErrors = validateForm(config, values)
+        const nextErrors = validateForm({ ...config, fields: visibleFields }, submittedValues)
 
         setErrors(nextErrors)
         if (Object.keys(nextErrors).length) return
-        onSubmit?.(values)
+        onSubmit?.(submittedValues)
       }}
     >
-      {config.fields.map((field) => (
+      {visibleFields.map((field) => (
         <FormControl
-          field={field}
+          field={{ ...field, options: fieldOptions(field, values) }}
           error={errors[field.name]}
           onChange={(value) => handleFieldChange(field, value)}
           value={values[field.name] || ''}
@@ -106,6 +133,22 @@ function FormControl({
           onChange={onChange}
           readOnly={field.readOnly}
           value={value}
+        />
+        {error ? <small className="field-error">{error}</small> : null}
+        {field.helpText ? <small className="field-help">{field.helpText}</small> : null}
+      </div>
+    )
+  }
+
+  if (field.type === 'checkbox-group') {
+    return (
+      <div className={`form-field wide-field ${fieldClassName || ''}`}>
+        <span className="field-label">{field.label}</span>
+        <CheckboxGroupField
+          name={field.name}
+          onChange={onChange}
+          options={field.options || []}
+          selected={value}
         />
         {error ? <small className="field-error">{error}</small> : null}
         {field.helpText ? <small className="field-help">{field.helpText}</small> : null}

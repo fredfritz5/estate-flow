@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { ArrowUpDown, ChevronLeft, ChevronRight, CreditCard, Eye, Pencil, Printer, Search, Trash2 } from 'lucide-react'
+import { ArrowUpDown, CheckCircle2, ChevronLeft, ChevronRight, CreditCard, Eye, Pencil, Printer, Search, Trash2 } from 'lucide-react'
 import { SearchableSelect } from './SearchableSelect'
 import { useStaggerReveal } from '../utils/motion'
 import type { DataTableRow } from '../types'
@@ -25,6 +25,7 @@ export function DataTable({
   onEdit,
   onPay,
   onPrint,
+  onResolve,
   onView,
 }: {
   rows: DataTableRow[]
@@ -32,6 +33,7 @@ export function DataTable({
   onEdit: (row: DataTableRow) => void
   onPay?: (row: DataTableRow) => void
   onPrint?: (row: DataTableRow) => void
+  onResolve?: (row: DataTableRow) => void
   onView: (row: DataTableRow) => void
 }) {
   const [query, setQuery] = useState('')
@@ -128,7 +130,7 @@ export function DataTable({
           </thead>
           <tbody ref={tbodyRef}>
             {visibleRows.map((row) => (
-              <tr key={`${row.primary}-${row.status}`}>
+              <tr key={row.id || `${row.primary}-${row.status}`}>
                 <td><strong>{row.primary}</strong></td>
                 <td>{row.secondary}</td>
                 <td><span className={`status-pill status-${row.status.toLowerCase().replace(/\s+/g, '-')}`}>{row.status}</span></td>
@@ -166,6 +168,17 @@ export function DataTable({
                         type="button"
                       >
                         <CreditCard size={16} />
+                      </button>
+                    ) : null}
+                    {onResolve && row.status !== 'Closed' && row.status !== 'Rejected' ? (
+                      <button
+                        aria-label={`Mark ${row.primary} resolved`}
+                        className="table-action resolve-action"
+                        onClick={() => onResolve(row)}
+                        title="Mark resolved"
+                        type="button"
+                      >
+                        <CheckCircle2 size={16} />
                       </button>
                     ) : null}
                     {onPrint ? (

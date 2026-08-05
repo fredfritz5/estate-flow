@@ -11,7 +11,7 @@ const faqs = [
   {
     question: 'How do tenants get reminded to pay?',
     answer:
-      'Automatically, by SMS. Reminders fire on a schedule you configure — before the due date, on the due date, and after — with no one having to remember to send them.',
+      'Automatically, by SMS. Reminders fire on a schedule you configure (before the due date, on the due date, and after) with no one having to remember to send them.',
   },
   {
     question: 'How are payments recorded today?',
@@ -21,12 +21,12 @@ const faqs = [
   {
     question: 'Can anyone delete records?',
     answer:
-      'No. Deletion is restricted to Super Administrators only, across every module — properties, units, tenants, leases, and payments included.',
+      'No. Deletion is restricted to Super Administrators only, across every module: properties, units, tenants, leases, and payments included.',
   },
   {
     question: 'What happens when I sign up?',
     answer:
-      "You get your own isolated organization immediately and become its administrator — no waiting on approval, no setup call required to get started.",
+      "You get your own isolated organization immediately and become its administrator. No waiting on approval, no setup call required to get started.",
   },
 ]
 

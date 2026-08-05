@@ -1,17 +1,40 @@
 import { useEffect, useId, useRef } from 'react'
 import { createPortal } from 'react-dom'
-import { AlertTriangle, Trash2, X } from 'lucide-react'
+import { AlertTriangle, Trash2, X, type LucideIcon } from 'lucide-react'
 
 type ConfirmModalProps = {
   itemName: string
   isOpen: boolean
   warning?: string
+  title?: string
+  message?: string
+  icon?: LucideIcon
+  confirmLabel?: string
+  tone?: 'danger' | 'default'
+  note?: string
+  notePlaceholder?: string
+  onNoteChange?: (value: string) => void
   onCancel: () => void
   onConfirm: () => void
 }
 
-export function ConfirmModal({ itemName, isOpen, warning, onCancel, onConfirm }: ConfirmModalProps) {
+export function ConfirmModal({
+  itemName,
+  isOpen,
+  warning,
+  title = 'Delete record?',
+  message,
+  icon: Icon = AlertTriangle,
+  confirmLabel = 'Delete',
+  tone = 'danger',
+  note,
+  notePlaceholder = 'Optional note',
+  onNoteChange,
+  onCancel,
+  onConfirm,
+}: ConfirmModalProps) {
   const titleId = useId()
+  const noteId = useId()
   const cancelButtonRef = useRef<HTMLButtonElement>(null)
 
   useEffect(() => {
@@ -45,11 +68,22 @@ export function ConfirmModal({ itemName, isOpen, warning, onCancel, onConfirm }:
     >
       <section aria-labelledby={titleId} aria-modal="true" className="confirm-modal" role="alertdialog">
         <header className="confirm-modal-header">
-          <div className="confirm-icon"><AlertTriangle size={22} /></div>
+          <div className={`confirm-icon ${tone === 'default' ? 'confirm-icon-default' : ''}`}><Icon size={22} /></div>
           <div>
-            <h2 id={titleId}>Delete record?</h2>
-            <p>This permanently removes <strong>{itemName}</strong> from this table.</p>
+            <h2 id={titleId}>{title}</h2>
+            {message ? <p>{message}</p> : <p>This permanently removes <strong>{itemName}</strong> from this table.</p>}
             {warning ? <p className="confirm-modal-warning">{warning}</p> : null}
+            {onNoteChange ? (
+              <label className="confirm-modal-note" htmlFor={noteId}>
+                {notePlaceholder}
+                <textarea
+                  id={noteId}
+                  onChange={(event) => onNoteChange(event.target.value)}
+                  rows={2}
+                  value={note || ''}
+                />
+              </label>
+            ) : null}
           </div>
           <button aria-label="Close confirmation" className="icon-button" onClick={onCancel} title="Close" type="button">
             <X size={19} />
@@ -59,9 +93,9 @@ export function ConfirmModal({ itemName, isOpen, warning, onCancel, onConfirm }:
           <button className="secondary-button confirm-cancel" onClick={onCancel} ref={cancelButtonRef} type="button">
             Cancel
           </button>
-          <button className="danger-button" onClick={onConfirm} type="button">
-            <Trash2 size={17} />
-            Delete
+          <button className={tone === 'danger' ? 'danger-button' : 'primary-button'} onClick={onConfirm} type="button">
+            {tone === 'danger' ? <Trash2 size={17} /> : <Icon size={17} />}
+            {confirmLabel}
           </button>
         </footer>
       </section>

@@ -14,13 +14,28 @@ type UnitRecord = {
   propertyId: string
   property: string
   unitType: string
+  unitCategory?: string
+  unitSubtype?: string | null
   listingType: string
   unitNumber: string
+  blockWing?: string | null
   bedrooms: number
   bathrooms: number
+  toilets?: number | null
+  kitchens?: number | null
+  balconies?: number | null
+  furnishing?: string | null
+  yearBuilt?: number | null
+  unitOrientation?: string | null
+  areaSqm?: number | null
   rentAmount: number
   salePrice: number | null
   currency: string
+  securityDeposit?: number | null
+  serviceCharge?: number | null
+  billingFrequency?: string | null
+  waterMeterNumber?: string | null
+  electricityMeterNumber?: string | null
   availabilityStatus: string
   currentTenant: string | null
 }
@@ -35,8 +50,11 @@ type TenantRecord = {
   emergencyContactName?: string
   emergencyContactPhone?: string
   status: string
+  currentUnitId?: number | null
   currentUnit?: string | null
+  currentPropertyId?: string | null
   currentProperty?: string | null
+  activeLeaseId?: number | null
   outstandingBalance: number
 }
 
@@ -162,13 +180,28 @@ function unitToRow(unit: UnitRecord): DataTableRow {
       propertyId: unit.property,
       listingType: unit.listingType || 'ForRent',
       unitType: unit.unitType,
+      unitCategory: unit.unitCategory || 'Residential',
+      unitSubtype: unit.unitSubtype || '',
       unitNumber: unit.unitNumber,
+      blockWing: unit.blockWing || '',
+      areaSqm: String(unit.areaSqm || ''),
       bedrooms: String(unit.bedrooms),
       bathrooms: String(unit.bathrooms),
+      toilets: String(unit.toilets || ''),
+      kitchens: String(unit.kitchens || ''),
+      balconies: String(unit.balconies || ''),
+      furnishing: unit.furnishing || '',
+      yearBuilt: String(unit.yearBuilt || ''),
+      unitOrientation: unit.unitOrientation || '',
       rentAmount: String(unit.rentAmount || ''),
+      securityDeposit: String(unit.securityDeposit || ''),
+      serviceCharge: String(unit.serviceCharge || ''),
+      billingFrequency: unit.billingFrequency || 'Monthly',
       salePrice: String(unit.salePrice || ''),
       currency: unit.currency || 'KES',
       availabilityStatus: unit.availabilityStatus,
+      waterMeterNumber: unit.waterMeterNumber || '',
+      electricityMeterNumber: unit.electricityMeterNumber || '',
     },
   }
 }
@@ -189,6 +222,10 @@ function tenantToRow(tenant: TenantRecord): DataTableRow {
       emergencyContactName: tenant.emergencyContactName || '',
       emergencyContactPhone: tenant.emergencyContactPhone || '',
       status: tenant.status,
+      activeLeaseId: String(tenant.activeLeaseId || ''),
+      currentUnitId: String(tenant.currentUnitId || ''),
+      currentPropertyId: tenant.currentPropertyId || '',
+      currentProperty: tenant.currentProperty || '',
     },
   }
 }
@@ -264,18 +301,48 @@ function rowMapper(moduleName: RentalModule) {
   }[moduleName]
 }
 
+// The legacy `unit_type` ENUM (Apartment/Office/Shop/House/Land) is kept alive alongside the
+// new category/subtype taxonomy for 13 other files that still read it - derive a reasonable
+// value from the new fields instead of asking the user to fill in both.
+function legacyUnitType(unitCategory: string, unitSubtype: string) {
+  const subtype = unitSubtype.toLowerCase()
+  if (unitCategory === 'Commercial') {
+    return /shop|retail|market|kiosk|showroom|supermarket/.test(subtype) ? 'Shop' : 'Office'
+  }
+  if (unitCategory === 'Mixed Use') return 'Office'
+  return /house|villa|bungalow|cottage|farmhouse|mansion|townhouse/.test(subtype) ? 'House' : 'Apartment'
+}
+
 function payloadFor(moduleName: RentalModule, values: FormValues) {
   if (moduleName === 'units') {
+    const unitCategory = stringValue(values, 'unitCategory') || 'Residential'
+    const unitSubtype = stringValue(values, 'unitSubtype')
+    const listingType = stringValue(values, 'listingType') || 'ForRent'
     return {
       propertyId: idValue(stringValue(values, 'propertyId'), propertyIds),
-      listingType: stringValue(values, 'listingType') || 'ForRent',
-      unitType: stringValue(values, 'unitType') || 'Apartment',
+      listingType,
+      unitType: legacyUnitType(unitCategory, unitSubtype),
+      unitCategory,
+      unitSubtype: unitSubtype || null,
       unitNumber: stringValue(values, 'unitNumber'),
+      blockWing: stringValue(values, 'blockWing') || null,
+      areaSqm: numberValue(values, 'areaSqm') || null,
       bedrooms: numberValue(values, 'bedrooms'),
       bathrooms: numberValue(values, 'bathrooms'),
-      rentAmount: numberValue(values, 'rentAmount'),
-      salePrice: numberValue(values, 'salePrice') || null,
+      toilets: numberValue(values, 'toilets') || null,
+      kitchens: numberValue(values, 'kitchens') || null,
+      balconies: numberValue(values, 'balconies') || null,
+      furnishing: stringValue(values, 'furnishing') || null,
+      yearBuilt: numberValue(values, 'yearBuilt') || null,
+      unitOrientation: stringValue(values, 'unitOrientation') || null,
+      rentAmount: listingType !== 'ForSale' ? numberValue(values, 'rentAmount') : null,
+      salePrice: listingType !== 'ForRent' ? (numberValue(values, 'salePrice') || null) : null,
       currency: stringValue(values, 'currency') || 'KES',
+      securityDeposit: numberValue(values, 'securityDeposit') || null,
+      serviceCharge: numberValue(values, 'serviceCharge') || null,
+      billingFrequency: stringValue(values, 'billingFrequency') || 'Monthly',
+      waterMeterNumber: stringValue(values, 'waterMeterNumber') || null,
+      electricityMeterNumber: stringValue(values, 'electricityMeterNumber') || null,
       availabilityStatus: stringValue(values, 'availabilityStatus') || 'Vacant',
     }
   }
@@ -356,6 +423,37 @@ export const rentalsApi = {
   remove: (moduleName: RentalModule, id: string | number) => apiClient.delete(`${endpoints[moduleName]}/${id}`),
   terminateLease: (id: string | number, moveOutDate?: string) =>
     apiClient.post(`${endpoints.leases}/${id}/terminate`, moveOutDate ? { moveOutDate } : {}),
+}
+
+// The shared "template" section of the bulk-create form uses the exact same field names as
+// the normal unit form, so the same payloadFor('units', ...) conversion (number coercion,
+// legacy unitType derivation, etc.) applies unchanged - unitNumber/unitSubtype just aren't
+// present in the template's own values and get overwritten per-row on the server.
+export const bulkCreateUnits = (templateValues: FormValues, rows: { unitNumber: string; unitSubtype: string }[]) =>
+  apiClient.post<{ created: number }>('/rentals/units/bulk', {
+    template: payloadFor('units', templateValues),
+    rows,
+  })
+
+// Every tenant is created together with the lease that places them in a unit - one call,
+// one transaction on the server, never a tenant record left dangling with no lease.
+export const createTenantWithLease = async (values: FormValues) => {
+  const response = await apiClient.post<unknown>('/rentals/tenants/with-lease', {
+    fullName: stringValue(values, 'fullName'),
+    email: stringValue(values, 'email'),
+    phone: stringValue(values, 'phone'),
+    nationalIdNumber: stringValue(values, 'nationalIdNumber'),
+    kraPin: stringValue(values, 'kraPin'),
+    emergencyContactName: stringValue(values, 'emergencyContactName'),
+    emergencyContactPhone: stringValue(values, 'emergencyContactPhone'),
+    unitId: optionId(stringValue(values, 'unitId')),
+    startDate: stringValue(values, 'startDate'),
+    endDate: stringValue(values, 'endDate'),
+    rentAmount: numberValue(values, 'rentAmount'),
+    billingFrequency: stringValue(values, 'billingFrequency') || 'Monthly',
+    securityDeposit: numberValue(values, 'securityDeposit'),
+  })
+  return tenantToRow(response.data as TenantRecord)
 }
 
 export type { RentalModule }

@@ -24,7 +24,7 @@ const problems = [
     icon: CircleDollarSign,
     title: 'Records scattered everywhere',
     description:
-      'Spreadsheets, WhatsApp threads, and paper receipts each hold half the picture — there is no single source of truth from property to tenant.',
+      'Spreadsheets, WhatsApp threads, and paper receipts each hold half the picture. There is no single source of truth from property to tenant.',
   },
 ]
 

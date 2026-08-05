@@ -8,7 +8,6 @@ import { requireAuth } from '../middleware/auth.js'
 import {
   createOrganizationWithOwner,
   findOrganizationBySlug,
-  listActiveOrganizations,
   listActiveRoleNamesForOrganization,
 } from '../repositories/organization.repository.js'
 
@@ -44,7 +43,7 @@ function setRefreshCookie(res, user) {
   res.cookie('estateflow.refreshToken', signRefreshToken(user), {
     httpOnly: true,
     secure: env.isProduction,
-    sameSite: 'lax',
+    sameSite: env.isProduction ? 'none' : 'lax',
     path: '/api',
     maxAge: 7 * 24 * 60 * 60 * 1000,
   })
@@ -175,14 +174,6 @@ authRouter.get('/me', requireAuth, (req, res) => {
 
 authRouter.get('/demo-users', (req, res) => {
   res.json({ ...demoCredentials })
-})
-
-// Public, pre-auth lookup so someone signing in can pick their workspace by name rather
-// than guess a slug. Deliberately minimal payload (name + slug only) - no counts/status/
-// dates, which stay reserved for the platform admin console.
-authRouter.get('/organizations', async (req, res) => {
-  const organizations = await listActiveOrganizations()
-  res.json({ data: organizations.map(({ name, slug }) => ({ name, slug })) })
 })
 
 // Public, pre-auth lookup: which roles actually have an account in this organization, so the

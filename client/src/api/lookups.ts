@@ -9,6 +9,11 @@ export type LookupOption = {
   amountPaid?: number
   balance?: number
   costAmount?: number
+  chargeTypes?: string[]
+  propertyId?: string
+  rentAmount?: number | null
+  billingFrequency?: string
+  securityDeposit?: number | null
 }
 
 export type LookupCatalog = {
@@ -26,6 +31,7 @@ export type LookupCatalog = {
   workOrders: LookupOption[]
   vendorBills: LookupOption[]
   quotes: LookupOption[]
+  amenities: LookupOption[]
 }
 
 const emptyLookups: LookupCatalog = {
@@ -43,6 +49,7 @@ const emptyLookups: LookupCatalog = {
   workOrders: [],
   vendorBills: [],
   quotes: [],
+  amenities: [],
 }
 
 export const lookupsApi = {
@@ -84,12 +91,40 @@ const fieldLookupMap: Record<string, keyof LookupCatalog> = {
   assignedUserId: 'users',
   completedByUserId: 'users',
   inspectedByUserId: 'users',
+  amenityIds: 'amenities',
 }
 
 export function formWithLookups(config: FormConfig, lookups: LookupCatalog | null) {
   return {
     ...config,
     fields: config.fields.map((field) => {
+      // When a form asks for a property before its unit (maintenance today), narrow the unit
+      // list to that property's units instead of showing every unit in the org flattened
+      // together - a flat 40+ unit list is unusable to scan even though it's not truncated.
+      if (field.name === 'unitId' && lookups && config.fields.some((candidate) => candidate.name === 'propertyId')) {
+        const propertyOptionById = new Map(lookups.properties.map((property) => [property.value, property.option]))
+        const optionsByDependency: Record<string, string[]> = {}
+        lookups.units.forEach((unit) => {
+          const propertyOption = unit.propertyId ? propertyOptionById.get(unit.propertyId) : undefined
+          if (!propertyOption) return
+          optionsByDependency[propertyOption] = optionsByDependency[propertyOption] || []
+          optionsByDependency[propertyOption].push(unit.option)
+        })
+        return { ...field, dependsOn: 'propertyId', optionsByDependency }
+      }
+
+      // The charge types an invoice can bill depend on which lease (and so which property)
+      // was picked - options come from that lease's own record, not a flat lookup list.
+      if (field.name === 'chargeType' && lookups) {
+        return {
+          ...field,
+          dependsOn: 'leaseId',
+          optionsByDependency: Object.fromEntries(
+            lookups.leases.map((lease) => [lease.option, lease.chargeTypes || ['Rent']]),
+          ),
+        }
+      }
+
       const lookupKey = field.name === 'unitId' && /vacant/i.test(field.label)
         ? 'vacantUnits'
         : fieldLookupMap[field.name]

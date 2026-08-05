@@ -1,65 +1,44 @@
 import { db } from '../config/database.js'
 import { listActiveOrganizations } from '../repositories/organization.repository.js'
 import { listReminderCandidates } from '../repositories/reminder.repository.js'
-import { listIntegrations, listNotificationTemplates, listSystemSettings } from '../repositories/settings.repository.js'
+import { listTriggers } from '../repositories/automation.repository.js'
+import { listIntegrations, listSystemSettings } from '../repositories/settings.repository.js'
 import { createNotification } from '../repositories/workflow.repository.js'
 import { sendSms } from '../integrations/africastalking.client.js'
-
-const defaultConfig = {
-  enabled: false,
-  cronExpression: '0 8 * * *',
-  beforeDueDays: [5, 3],
-  overdueOffsets: [3, 7],
-  finalWarningOffset: 14,
-}
+import { sendEmail } from '../integrations/smtp.client.js'
 
 function money(currency, amount) {
   return `${currency} ${new Intl.NumberFormat('en-KE').format(amount)}`
-}
-
-// Decides which single reminder stage (if any) an invoice matches today, given the
-// organization's configured day offsets. Stage keys are stable strings used as the
-// idempotency key in invoice_reminder_log — each one can only ever fire once per invoice.
-function determineStage(daysUntilDue, config) {
-  if (daysUntilDue === null) return null
-  const beforeDueDays = [...(config.beforeDueDays || [])].sort((a, b) => b - a)
-  const overdueOffsets = [...(config.overdueOffsets || [])].sort((a, b) => a - b)
-  const finalWarningOffset = config.finalWarningOffset
-
-  if (daysUntilDue === 0) return { stage: 'due_today', templateKey: 'rent_reminder_due_today' }
-
-  if (daysUntilDue > 0 && beforeDueDays.includes(daysUntilDue)) {
-    const isEarliest = daysUntilDue === beforeDueDays[0]
-    return {
-      stage: `before_due_${daysUntilDue}`,
-      templateKey: isEarliest ? 'rent_reminder_upcoming' : 'rent_reminder_due_soon',
-    }
-  }
-
-  if (daysUntilDue < 0) {
-    const overdueBy = -daysUntilDue
-    if (finalWarningOffset && overdueBy === finalWarningOffset) {
-      return { stage: 'final_warning', templateKey: 'rent_reminder_final_warning' }
-    }
-    if (overdueOffsets.includes(overdueBy)) {
-      return { stage: `overdue_${overdueBy}`, templateKey: 'rent_reminder_overdue' }
-    }
-  }
-
-  return null
 }
 
 function renderTemplate(body, tokens) {
   return body.replace(/{{\s*(\w+)\s*}}/g, (match, key) => (key in tokens ? String(tokens[key]) : match))
 }
 
-async function loadConfig(organizationId) {
-  const settings = await listSystemSettings(organizationId, 'sms_reminders')
-  const configSetting = settings.find((setting) => setting.key === 'sms_reminders.config')
-  return { ...defaultConfig, ...(configSetting?.value || {}) }
+// The global "who/how" gate, checked before a trigger's own per-channel active flag - lets an
+// owner switch a whole channel off everywhere at once (e.g. "we're not doing email yet")
+// without having to edit every reminder point individually.
+async function loadRecipientRules(organizationId) {
+  const settings = await listSystemSettings(organizationId, 'rent_collection')
+  const setting = settings.find((row) => row.key === 'rent_collection.recipients')
+  return {
+    enabled: false,
+    audienceEnabled: { active: true, future: false, vacated: false },
+    channelsEnabled: { SMS: true, Email: true },
+    ...(setting?.value || {}),
+  }
 }
 
-async function loadCredentials(organizationId) {
+async function loadBillingRules(organizationId) {
+  const settings = await listSystemSettings(organizationId, 'rent_collection')
+  const setting = settings.find((row) => row.key === 'rent_collection.billing')
+  return {
+    paymentInstructions: {},
+    ...(setting?.value || {}),
+  }
+}
+
+async function loadSmsCredentials(organizationId) {
   const integrations = await listIntegrations(organizationId)
   const integration = integrations.find((row) => row.providerKey === 'africastalking')
   if (!integration?.isEnabled) return null
@@ -67,17 +46,72 @@ async function loadCredentials(organizationId) {
   return { username: values.username, apiKey: values.apiKey, senderId: values.senderId }
 }
 
+async function loadEmailCredentials(organizationId) {
+  const integrations = await listIntegrations(organizationId)
+  const integration = integrations.find((row) => row.providerKey === 'smtp')
+  if (!integration?.isEnabled) return null
+  return integration.configValues || {}
+}
+
+function buildTokens(invoice, billingRules) {
+  const daysOverdue = invoice.daysUntilDue !== null && invoice.daysUntilDue < 0 ? -invoice.daysUntilDue : 0
+  const baseTokens = {
+    tenant_name: invoice.tenantName,
+    tenant_phone: invoice.tenantPhone || '',
+    unit_number: invoice.unitNumber,
+    property_name: invoice.propertyTitle,
+    amount: money(invoice.currency, invoice.balance),
+    invoice_number: invoice.invoiceNumber,
+    due_date: invoice.dueDate ? String(invoice.dueDate).slice(0, 10) : '',
+    days_overdue: String(daysOverdue),
+    // No online payment gateway is wired up yet (deferred separately) - always renders empty
+    // rather than leaking a literal "{{payment_link}}" into a sent message.
+    payment_link: '',
+    owner_name: invoice.ownerName || '',
+  }
+  // paybill/account_number come from settings, not the invoice - but a per-unit account
+  // number (a common Kenyan paybill pattern, e.g. "UNIT-{{unit_number}}") needs the other
+  // tokens already resolved before it can render, hence the second pass.
+  return {
+    ...baseTokens,
+    paybill: renderTemplate(billingRules.paymentInstructions?.paybill || '', baseTokens),
+    account_number: renderTemplate(billingRules.paymentInstructions?.accountNumber || '', baseTokens),
+  }
+}
+
+// Attempts every channel the trigger has active AND the global gate allows, under one claimed
+// (invoice_id, stage) slot - counts as sent if at least one channel succeeds. `channel` logged
+// on invoice_reminder_log documents what was actually attempted (SMS / Email / Both).
+async function sendTriggerChannels(trigger, { smsCredentials, emailCredentials, channelsEnabled, invoice, tokens }) {
+  const attempts = []
+  const smsChannel = trigger.channels?.SMS
+  const emailChannel = trigger.channels?.Email
+
+  if (smsChannel?.active && channelsEnabled.SMS && smsCredentials && invoice.tenantPhone) {
+    const message = renderTemplate(smsChannel.body || '', tokens)
+    attempts.push({ channel: 'SMS', result: await sendSms(smsCredentials, invoice.tenantPhone, message) })
+  }
+  if (emailChannel?.active && channelsEnabled.Email && emailCredentials && invoice.tenantEmail) {
+    const message = renderTemplate(emailChannel.body || '', tokens)
+    const subject = renderTemplate(emailChannel.subject || `Rent reminder - ${invoice.invoiceNumber}`, tokens)
+    attempts.push({ channel: 'Email', result: await sendEmail(emailCredentials, invoice.tenantEmail, subject, message) })
+  }
+  return attempts
+}
+
 // Core per-organization sweep. `force` skips the org's `enabled` flag (used by the manual
 // "run now" endpoint so QA doesn't have to flip the automatic schedule on first).
 export async function runReminderSweepForOrganization(organizationId, { force = false } = {}) {
-  const config = await loadConfig(organizationId)
-  if (!force && !config.enabled) {
+  const recipientRules = await loadRecipientRules(organizationId)
+  if (!force && !recipientRules.enabled) {
     return { organizationId, evaluated: 0, sent: 0, skipped: 0, failed: 0, reason: 'disabled' }
   }
 
-  const credentials = await loadCredentials(organizationId)
-  const templates = await listNotificationTemplates(organizationId)
-  const templateByKey = new Map(templates.filter((t) => t.isActive).map((t) => [t.templateKey, t]))
+  const billingRules = await loadBillingRules(organizationId)
+  const smsCredentials = await loadSmsCredentials(organizationId)
+  const emailCredentials = await loadEmailCredentials(organizationId)
+  const triggers = (await listTriggers(organizationId))
+    .filter((trigger) => trigger.isActive && trigger.eventType === 'InvoiceDue')
 
   const candidates = await listReminderCandidates(organizationId)
   let sent = 0
@@ -85,48 +119,45 @@ export async function runReminderSweepForOrganization(organizationId, { force = 
   let failed = 0
 
   for (const invoice of candidates) {
-    const match = determineStage(invoice.daysUntilDue, config)
-    if (!match) {
+    // Today's only real event type (InvoiceDue) only ever reaches tenants who already have a
+    // generated invoice, which structurally means an already-started lease - so this always
+    // matches the "active" audience. The audience toggle is still honored for when a
+    // lease-based event type (e.g. a future welcome message) is added later.
+    if (!recipientRules.audienceEnabled?.active) {
       skipped += 1
       continue
     }
 
+    const trigger = triggers.find((candidate) => candidate.offsetDays === invoice.daysUntilDue)
+    if (!trigger) {
+      skipped += 1
+      continue
+    }
+
+    const stage = `trigger-${trigger.id}`
+    const claimChannel = trigger.channels?.SMS?.active && trigger.channels?.Email?.active ? 'Both'
+      : trigger.channels?.Email?.active ? 'Email' : 'SMS'
+
     const [claimResult] = await db.execute(
       `INSERT IGNORE INTO invoice_reminder_log (organization_id, invoice_id, stage, channel, status, sent_at)
-       VALUES (?, ?, ?, 'SMS', 'Sent', NOW())`,
-      [organizationId, invoice.id, match.stage],
+       VALUES (?, ?, ?, ?, 'Sent', NOW())`,
+      [organizationId, invoice.id, stage, claimChannel],
     )
     if (!claimResult.affectedRows) {
       skipped += 1
       continue
     }
 
-    const template = templateByKey.get(match.templateKey)
-    if (!template || !credentials) {
-      await db.execute(
-        `UPDATE invoice_reminder_log SET status = 'Failed' WHERE invoice_id = ? AND stage = ?`,
-        [invoice.id, match.stage],
-      )
-      failed += 1
-      continue
-    }
-
-    const message = renderTemplate(template.body, {
-      tenantName: invoice.tenantName,
-      chargeType: invoice.chargeType,
-      currency: invoice.currency,
-      amount: money(invoice.currency, invoice.balance),
-      unitLabel: `${invoice.propertyTitle} ${invoice.unitNumber}`,
-      dueDate: invoice.dueDate ? String(invoice.dueDate).slice(0, 10) : '',
-      invoiceNumber: invoice.invoiceNumber,
+    const tokens = buildTokens(invoice, billingRules)
+    const attempts = await sendTriggerChannels(trigger, {
+      smsCredentials, emailCredentials, channelsEnabled: recipientRules.channelsEnabled || {}, invoice, tokens,
     })
+    const successfulAttempt = attempts.find((attempt) => attempt.result.status === 'Sent')
 
-    const result = await sendSms(credentials, invoice.tenantPhone, message)
-
-    if (result.status !== 'Sent') {
+    if (!attempts.length || !successfulAttempt) {
       await db.execute(
         `UPDATE invoice_reminder_log SET status = 'Failed' WHERE invoice_id = ? AND stage = ?`,
-        [invoice.id, match.stage],
+        [invoice.id, stage],
       )
       failed += 1
       continue
@@ -135,14 +166,14 @@ export async function runReminderSweepForOrganization(organizationId, { force = 
     const notification = await createNotification(organizationId, {
       recipientType: 'Tenant',
       recipientId: invoice.tenantId,
-      channel: 'SMS',
-      templateKey: match.templateKey,
+      channel: claimChannel,
+      templateKey: stage,
       status: 'Sent',
       sentAt: new Date(),
     })
     await db.execute(
       `UPDATE invoice_reminder_log SET notification_id = ?, provider_reference = ? WHERE invoice_id = ? AND stage = ?`,
-      [notification?.id || null, result.providerReference || null, invoice.id, match.stage],
+      [notification?.id || null, successfulAttempt.result.providerReference || null, invoice.id, stage],
     )
     sent += 1
   }

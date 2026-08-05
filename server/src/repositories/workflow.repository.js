@@ -1,4 +1,12 @@
 import { db } from '../config/database.js'
+import { refreshUnitAvailability } from './rental.repository.js'
+import { listIntegrations } from './settings.repository.js'
+import { sendSms } from '../integrations/africastalking.client.js'
+import { sendEmail } from '../integrations/smtp.client.js'
+
+function httpError(status, message) {
+  return Object.assign(new Error(message), { status })
+}
 
 function numberValue(value) {
   return value === null || value === undefined ? 0 : Number(value)
@@ -311,13 +319,58 @@ export async function listVendors(organizationId) {
   }))
 }
 
+// The form sends this as the string 'Active'/'Inactive' (a select, not a checkbox); only
+// an explicit boolean `false` or the string 'Inactive' should turn a vendor off.
+function vendorIsActive(value) {
+  return value !== false && value !== 'Inactive' ? 1 : 0
+}
+
 export async function createVendor(organizationId, payload) {
   const [result] = await db.execute(
     `INSERT INTO vendors (organization_id, name, service_category, phone, email, kra_pin, performance_rating, is_active)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-    [organizationId, payload.name, payload.serviceCategory, nullable(payload.phone), nullable(payload.email), nullable(payload.kraPin), payload.performanceRating || null, payload.isActive === false ? 0 : 1],
+    [organizationId, payload.name, payload.serviceCategory, nullable(payload.phone), nullable(payload.email), nullable(payload.kraPin), payload.performanceRating || null, vendorIsActive(payload.isActive)],
   )
   return (await listVendors(organizationId)).find((vendor) => vendor.id === result.insertId)
+}
+
+export async function updateVendor(organizationId, id, payload) {
+  const where = organizationId != null ? 'AND organization_id = ?' : ''
+  const params = [
+    payload.name, payload.serviceCategory, nullable(payload.phone), nullable(payload.email),
+    nullable(payload.kraPin), payload.performanceRating || null, vendorIsActive(payload.isActive), id,
+  ]
+  if (organizationId != null) params.push(organizationId)
+  const [result] = await db.execute(
+    `UPDATE vendors SET name = ?, service_category = ?, phone = ?, email = ?, kra_pin = ?, performance_rating = ?, is_active = ?
+     WHERE id = ? ${where}`,
+    params,
+  )
+  if (!result.affectedRows) return null
+  return (await listVendors(organizationId)).find((vendor) => vendor.id === Number(id))
+}
+
+// work_orders.vendor_id and expenses.vendor_id are ON DELETE SET NULL (not RESTRICT), so the
+// database alone won't stop a delete here - it would silently detach the vendor from its own
+// job/expense history instead. Only work_order_quotes/vendor_bills actually RESTRICT. Check
+// all four explicitly so "has job history" is blocked consistently, matching the "keep
+// history, don't erase it" rule already used for units/properties.
+export async function deleteVendor(organizationId, id) {
+  const orgClause = organizationId != null ? 'AND organization_id = ?' : ''
+  const orgParams = organizationId != null ? [id, organizationId] : [id]
+  const [[{ total }]] = await db.execute(
+    `SELECT (
+       (SELECT COUNT(*) FROM work_orders WHERE vendor_id = ? ${orgClause}) +
+       (SELECT COUNT(*) FROM vendor_bills WHERE vendor_id = ? ${orgClause}) +
+       (SELECT COUNT(*) FROM work_order_quotes WHERE vendor_id = ? ${orgClause}) +
+       (SELECT COUNT(*) FROM expenses WHERE vendor_id = ? ${orgClause})
+     ) AS total`,
+    [...orgParams, ...orgParams, ...orgParams, ...orgParams],
+  )
+  if (total > 0) throw Object.assign(new Error('This vendor has job, bill, quote, or expense history on file.'), { code: 'ER_ROW_IS_REFERENCED_2' })
+
+  const [result] = await db.execute(`DELETE FROM vendors WHERE id = ? ${orgClause}`, orgParams)
+  return result.affectedRows > 0
 }
 
 export async function listWorkOrderQuotes(organizationId) {
@@ -506,26 +559,10 @@ async function syncMaintenanceState(requestId, unitId, workOrderStatus, connecti
     ? 'Closed'
     : (['Assigned', 'InProgress'].includes(workOrderStatus) ? 'InProgress' : 'Reviewed')
   await connection.execute('UPDATE maintenance_requests SET status = ? WHERE id = ?', [requestStatus, requestId])
-
-  if (!['Completed', 'Cancelled'].includes(workOrderStatus)) {
-    await connection.execute(`UPDATE units SET availability_status = 'UnderMaintenance' WHERE id = ?`, [unitId])
-    return
-  }
-  const [openRows] = await connection.execute(
-    `SELECT wo.id FROM work_orders wo
-     JOIN maintenance_requests mr ON mr.id = wo.maintenance_request_id
-     WHERE mr.unit_id = ? AND wo.status NOT IN ('Completed', 'Cancelled') LIMIT 1`,
-    [unitId],
-  )
-  if (openRows.length) return
-  const [leaseRows] = await connection.execute(
-    `SELECT id FROM leases WHERE unit_id = ? AND status IN ('Active', 'Renewed') LIMIT 1`,
-    [unitId],
-  )
-  await connection.execute(
-    'UPDATE units SET availability_status = ? WHERE id = ?',
-    [leaseRows.length ? 'Occupied' : 'Vacant', unitId],
-  )
+  // refreshUnitAvailability re-derives availability from live work-order/lease/reservation
+  // state itself (rental.repository.js) - single source of truth shared with the rental and
+  // sales flows, rather than a second, lease-only-aware copy of the same logic here.
+  await refreshUnitAvailability(unitId, connection)
 }
 
 export async function updateWorkOrder(organizationId, id, payload) {
@@ -917,4 +954,44 @@ export async function createNotification(organizationId, payload) {
     [organizationId, payload.recipientType, String(payload.recipientId), payload.channel || 'Email', payload.templateKey, payload.status || 'Pending', nullable(payload.sentAt)],
   )
   return (await listNotifications(organizationId)).find((notification) => notification.id === result.insertId)
+}
+
+// A one-off message the owner writes and sends themselves, right now, instead of waiting on
+// the scheduled reminder templates - e.g. a manual nudge with context the templates don't
+// cover. Reuses the same SMS/Email integrations and the same notifications log as the
+// automatic sweep, just outside its stage/idempotency machinery since it isn't a recurring
+// reminder.
+export async function sendManualNotification(organizationId, { tenantId, channel, subject, body }) {
+  const [tenantRows] = await db.execute(
+    'SELECT id, full_name, phone, email FROM tenants WHERE id = ? AND organization_id = ? LIMIT 1',
+    [tenantId, organizationId],
+  )
+  const tenant = tenantRows[0]
+  if (!tenant) throw httpError(404, 'Tenant not found.')
+
+  const integrations = await listIntegrations(organizationId)
+  const smsIntegration = integrations.find((row) => row.providerKey === 'africastalking')
+  const emailIntegration = integrations.find((row) => row.providerKey === 'smtp')
+
+  const attempts = []
+  if ((channel === 'SMS' || channel === 'Both') && smsIntegration?.isEnabled && tenant.phone) {
+    const values = smsIntegration.configValues || {}
+    attempts.push(await sendSms({ username: values.username, apiKey: values.apiKey, senderId: values.senderId }, tenant.phone, body))
+  }
+  if ((channel === 'Email' || channel === 'Both') && emailIntegration?.isEnabled && tenant.email) {
+    attempts.push(await sendEmail(emailIntegration.configValues || {}, tenant.email, subject || 'Message from your property manager', body))
+  }
+
+  if (!attempts.length) throw httpError(400, 'This tenant has no contact info on file for the chosen channel, or that channel isn’t configured yet.')
+  const succeeded = attempts.some((attempt) => attempt.status === 'Sent')
+  if (!succeeded) throw httpError(502, attempts[0]?.error || 'The message could not be sent.')
+
+  return createNotification(organizationId, {
+    recipientType: 'Tenant',
+    recipientId: tenant.id,
+    channel,
+    templateKey: 'manual',
+    status: 'Sent',
+    sentAt: new Date(),
+  })
 }

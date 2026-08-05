@@ -14,7 +14,6 @@ import {
 import type { LucideIcon } from 'lucide-react'
 import { NavLink } from 'react-router-dom'
 import { authApi } from './auth.api'
-import type { OrganizationOption } from './auth.api'
 
 const roleIcons: Record<string, LucideIcon> = {
   'Super Administrator': ShieldCheck,
@@ -37,10 +36,7 @@ type LoginPageProps = {
 
 export function LoginPage({ error, isLoading, onClearError, onLogin }: LoginPageProps) {
   const [step, setStep] = useState<LoginStep>('organization')
-  const [organizations, setOrganizations] = useState<OrganizationOption[]>([])
-  const [isLoadingOrganizations, setIsLoadingOrganizations] = useState(true)
   const [organizationSlug, setOrganizationSlug] = useState('')
-  const [organizationName, setOrganizationName] = useState('')
   const [availableRoles, setAvailableRoles] = useState<string[]>([])
   const [isLoadingRoles, setIsLoadingRoles] = useState(false)
   const [role, setRole] = useState('')
@@ -52,13 +48,6 @@ export function LoginPage({ error, isLoading, onClearError, onLogin }: LoginPage
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  useEffect(() => {
-    authApi.organizations()
-      .then(({ data }) => setOrganizations(data.data))
-      .catch(() => undefined)
-      .finally(() => setIsLoadingOrganizations(false))
-  }, [])
-
   function loadRoles(slug: string) {
     setIsLoadingRoles(true)
     authApi.organizationRoles(slug)
@@ -67,17 +56,9 @@ export function LoginPage({ error, isLoading, onClearError, onLogin }: LoginPage
       .finally(() => setIsLoadingRoles(false))
   }
 
-  function handlePickOrganization(organization: OrganizationOption) {
-    setOrganizationSlug(organization.slug)
-    setOrganizationName(organization.name)
-    setStep('role')
-    loadRoles(organization.slug)
-  }
-
   function handleContinueOrganization(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (!organizationSlug.trim()) return
-    setOrganizationName('')
     setStep('role')
     loadRoles(organizationSlug.trim())
   }
@@ -127,46 +108,19 @@ export function LoginPage({ error, isLoading, onClearError, onLogin }: LoginPage
             <div className="panel-heading compact">
               <div>
                 <h2>Access your workspace</h2>
-                <p>Choose your organization so you know exactly which workspace you&apos;re entering.</p>
+                <p>Enter your organization&apos;s workspace slug to continue. This is private to your team &mdash;
+                  we don&apos;t show a directory of other organizations on this platform.</p>
               </div>
             </div>
 
-            {isLoadingOrganizations ? <p className="api-status">Loading organizations...</p> : null}
-            {!isLoadingOrganizations && !organizations.length ? (
-              <p className="api-status">No organizations found. Enter your workspace slug below.</p>
-            ) : null}
-
-            {!isLoadingOrganizations && organizations.length ? (
-              <div className="entry-choice-grid">
-                {organizations.map((organization) => (
-                  <button
-                    className="entry-choice-card"
-                    key={organization.slug}
-                    onClick={() => handlePickOrganization(organization)}
-                    type="button"
-                  >
-                    <span className="entry-choice-icon">
-                      <Building2 size={20} />
-                    </span>
-                    <span>
-                      <strong>{organization.name}</strong>
-                      <small>{organization.slug}</small>
-                    </span>
-                  </button>
-                ))}
-              </div>
-            ) : null}
-
             <form className="login-form" onSubmit={handleContinueOrganization}>
               <label>
-                Or enter your workspace slug directly
+                Workspace slug
                 <input
+                  autoFocus
                   type="text"
                   value={organizationSlug}
-                  onChange={(event) => {
-                    setOrganizationSlug(event.target.value)
-                    setOrganizationName('')
-                  }}
+                  onChange={(event) => setOrganizationSlug(event.target.value)}
                   placeholder="your-company-slug"
                   autoComplete="organization"
                 />
@@ -192,7 +146,7 @@ export function LoginPage({ error, isLoading, onClearError, onLogin }: LoginPage
             <div className="panel-heading compact">
               <div>
                 <h2>Who are you logging in as?</h2>
-                <p>Signing in to <strong>{organizationName || organizationSlug}</strong>.</p>
+                <p>Signing in to <strong>{organizationSlug}</strong>.</p>
               </div>
             </div>
 
@@ -237,7 +191,7 @@ export function LoginPage({ error, isLoading, onClearError, onLogin }: LoginPage
             <div className="panel-heading compact">
               <div>
                 <h2>Sign in as {role}</h2>
-                <p><strong>{organizationName || organizationSlug}</strong> workspace.</p>
+                <p><strong>{organizationSlug}</strong> workspace.</p>
               </div>
             </div>
 

@@ -55,22 +55,25 @@ export async function getCollectionSummaryByChargeType(organizationId, { month }
   })
 }
 
-// Every unpaid/overdue invoice with a contactable tenant, across the given organization,
-// annotated with how many days until (positive) or past (negative) its due date.
+// Every unpaid/overdue invoice with a contactable tenant (phone and/or email - which one
+// actually gets used depends on the matching reminder template's own channel), across the
+// given organization, annotated with how many days until (positive) or past (negative) its
+// due date.
 export async function listReminderCandidates(organizationId) {
   const [rows] = await db.execute(
     `SELECT i.id, i.invoice_number, i.charge_type, i.amount_due, i.amount_paid, i.due_date, i.status,
-      t.id AS tenant_id, t.full_name AS tenant_name, t.phone AS tenant_phone,
-      u.unit_number, u.currency, p.title AS property_title,
+      t.id AS tenant_id, t.full_name AS tenant_name, t.phone AS tenant_phone, t.email AS tenant_email,
+      u.unit_number, u.currency, p.title AS property_title, o.full_name AS owner_name,
       DATEDIFF(i.due_date, CURDATE()) AS days_until_due
      FROM invoices i
      JOIN leases l ON l.id = i.lease_id
      JOIN tenants t ON t.id = l.tenant_id
      JOIN units u ON u.id = l.unit_id
      JOIN properties p ON p.id = u.property_id
+     LEFT JOIN owners o ON o.id = p.owner_id
      WHERE i.organization_id = ?
        AND i.status IN ('Unpaid', 'PartiallyPaid', 'Overdue')
-       AND t.phone IS NOT NULL AND t.phone <> ''
+       AND ((t.phone IS NOT NULL AND t.phone <> '') OR (t.email IS NOT NULL AND t.email <> ''))
      ORDER BY i.due_date ASC`,
     [organizationId],
   )
@@ -86,9 +89,11 @@ export async function listReminderCandidates(organizationId) {
     tenantId: row.tenant_id,
     tenantName: row.tenant_name,
     tenantPhone: row.tenant_phone,
+    tenantEmail: row.tenant_email,
     unitNumber: row.unit_number,
     currency: row.currency || 'KES',
     propertyTitle: row.property_title,
+    ownerName: row.owner_name,
     daysUntilDue: row.days_until_due === null ? null : Number(row.days_until_due),
   }))
 }

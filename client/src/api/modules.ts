@@ -238,4 +238,11 @@ export const modulesApi = {
   remove: (moduleName: RealModule, id: string | number) => apiClient.delete(`${endpoints[moduleName]}/${id}`),
 }
 
+export const resolveMaintenanceRequest = async (id: string | number, resolutionNotes: string) => {
+  const response = await apiClient.patch<Record<string, unknown>>(`/maintenance/${id}/resolve`, {
+    resolutionNotes: resolutionNotes || undefined,
+  })
+  return rowFor('maintenance', response.data)
+}
+
 export type { RealModule }

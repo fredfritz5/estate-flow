@@ -40,7 +40,7 @@ export function PricingSection() {
             Plans that scale with your <span className="text-gradient-brand italic">portfolio.</span>
           </h2>
           <p className="mt-4 text-ink-soft">
-            We're onboarding organizations directly right now — talk to us and we'll size a plan to
+            We're onboarding organizations directly right now. Talk to us and we'll size a plan to
             your portfolio.
           </p>
         </div>

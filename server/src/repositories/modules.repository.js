@@ -579,8 +579,10 @@ function mapMaintenance(row) {
     raisedBy: row.raised_by,
     category: row.category,
     priority: row.priority,
+    preferredAccessDate: row.preferred_access_date,
     description: row.description,
     status: row.status,
+    resolutionNotes: row.resolution_notes,
   }
 }
 
@@ -600,17 +602,18 @@ export async function listMaintenanceRequests(organizationId) {
   return rows.map(mapMaintenance)
 }
 
-export async function createMaintenanceRequest(organizationId, payload) {
+export async function createMaintenanceRequest(organizationId, payload, userId) {
   const [result] = await db.execute(
     `INSERT INTO maintenance_requests
-      (organization_id, unit_id, raised_by_user_id, category, priority, description, status)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      (organization_id, unit_id, raised_by_user_id, category, priority, preferred_access_date, description, status)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       organizationId,
       numericId(payload.unitId),
-      stringId(payload.raisedByUserId),
+      stringId(payload.raisedByUserId) || userId || null,
       payload.category,
       payload.priority || 'Normal',
+      nullable(payload.preferredAccessDate),
       payload.description,
       payload.status || 'New',
     ],
@@ -618,20 +621,56 @@ export async function createMaintenanceRequest(organizationId, payload) {
   return (await listMaintenanceRequests(organizationId)).find((row) => row.id === result.insertId)
 }
 
+// Partial-update semantics on purpose: the one-click "Mark resolved" action only ever
+// sends { status, resolutionNotes } (plus whatever formValues the row already had), so every
+// column falls back to its current value rather than getting nulled out by an incomplete PUT.
 export async function updateMaintenanceRequest(organizationId, id, payload) {
-  const where = organizationId != null ? 'AND organization_id = ?' : ''
-  const params = [
-    numericId(payload.unitId), stringId(payload.raisedByUserId), payload.category,
-    payload.priority || 'Normal', payload.description, payload.status || 'New', id,
-  ]
-  if (organizationId != null) params.push(organizationId)
-  const [result] = await db.execute(
-    `UPDATE maintenance_requests SET unit_id = ?, raised_by_user_id = ?, category = ?,
-      priority = ?, description = ?, status = ?
-     WHERE id = ? ${where}`,
-    params,
-  )
-  return result.affectedRows ? (await listMaintenanceRequests(organizationId)).find((row) => row.id === Number(id)) : null
+  const connection = await db.getConnection()
+  try {
+    await connection.beginTransaction()
+    const orgClause = organizationId != null ? 'AND organization_id = ?' : ''
+    const [currentRows] = await connection.execute(
+      `SELECT * FROM maintenance_requests WHERE id = ? ${orgClause} FOR UPDATE`,
+      organizationId != null ? [id, organizationId] : [id],
+    )
+    const current = currentRows[0]
+    if (!current) {
+      await connection.rollback()
+      return null
+    }
+    const unitId = payload.unitId !== undefined ? numericId(payload.unitId) : current.unit_id
+    const params = [
+      unitId,
+      payload.raisedByUserId !== undefined ? stringId(payload.raisedByUserId) : current.raised_by_user_id,
+      payload.category !== undefined ? payload.category : current.category,
+      payload.priority !== undefined ? payload.priority : current.priority,
+      payload.preferredAccessDate !== undefined ? nullable(payload.preferredAccessDate) : current.preferred_access_date,
+      payload.description !== undefined ? payload.description : current.description,
+      payload.status !== undefined ? payload.status : current.status,
+      payload.resolutionNotes !== undefined ? nullable(payload.resolutionNotes) : current.resolution_notes,
+      id,
+    ]
+    const orgParams = organizationId != null ? [...params, organizationId] : params
+    const [result] = await connection.execute(
+      `UPDATE maintenance_requests SET unit_id = ?, raised_by_user_id = ?, category = ?,
+        priority = ?, preferred_access_date = ?, description = ?, status = ?, resolution_notes = ?
+       WHERE id = ? ${orgClause}`,
+      orgParams,
+    )
+    if (!result.affectedRows) {
+      await connection.rollback()
+      return null
+    }
+    await refreshUnitAvailability(current.unit_id, connection)
+    if (unitId !== current.unit_id) await refreshUnitAvailability(unitId, connection)
+    await connection.commit()
+    return (await listMaintenanceRequests(organizationId)).find((row) => row.id === Number(id))
+  } catch (error) {
+    await connection.rollback()
+    throw error
+  } finally {
+    connection.release()
+  }
 }
 
 export async function deleteMaintenanceRequest(organizationId, id) {

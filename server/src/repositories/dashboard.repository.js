@@ -43,13 +43,14 @@ export async function getDashboardSummary(organizationId, { month } = {}) {
       db.execute(
         `SELECT
            COUNT(*) AS unit_count,
-           COALESCE(SUM(CASE WHEN availability_status = 'Occupied' THEN 1 ELSE 0 END), 0) AS occupied_units,
-           COALESCE(SUM(CASE WHEN availability_status = 'Vacant' THEN 1 ELSE 0 END), 0) AS vacant_units,
-           COALESCE(SUM(CASE WHEN availability_status = 'UnderMaintenance' THEN 1 ELSE 0 END), 0) AS maintenance_units,
-           COALESCE(SUM(rent_amount), 0) AS expected_monthly_rent,
-           COALESCE(SUM(sale_price), 0) AS sale_inventory_value
-         FROM units
-         WHERE is_active = 1 ${scoped ? 'AND organization_id = ?' : ''}`,
+           COALESCE(SUM(CASE WHEN u.availability_status = 'Occupied' THEN 1 ELSE 0 END), 0) AS occupied_units,
+           COALESCE(SUM(CASE WHEN u.availability_status = 'Vacant' THEN 1 ELSE 0 END), 0) AS vacant_units,
+           COALESCE(SUM(CASE WHEN u.availability_status = 'UnderMaintenance' THEN 1 ELSE 0 END), 0) AS maintenance_units,
+           COALESCE(SUM(u.rent_amount), 0) AS expected_monthly_rent,
+           COALESCE(SUM(u.sale_price), 0) AS sale_inventory_value
+         FROM units u
+         JOIN properties p ON p.id = u.property_id
+         WHERE u.is_active = 1 AND p.is_active = 1 ${scoped ? 'AND u.organization_id = ?' : ''}`,
         scoped ? [organizationId] : [],
       ),
       db.execute(

@@ -17,7 +17,7 @@ const points = [
   {
     icon: MessageSquare,
     title: 'Delivered where tenants actually see it',
-    description: 'SMS reminders, not an email that sits unread — sent directly to the tenant on file.',
+    description: 'SMS reminders, not an email that sits unread, sent directly to the tenant on file.',
   },
   {
     icon: RefreshCcw,
@@ -43,7 +43,7 @@ export function AutomationSection() {
             </h2>
             <p className="mt-5 max-w-md text-lg leading-relaxed text-ink-soft">
               A rules-based reminder engine tracks every invoice's due date and sends the right SMS at
-              the right offset — before due, on due date, and after — without anyone touching a phone.
+              the right offset (before due, on due date, and after) without anyone touching a phone.
             </p>
 
             <div className="mt-10 space-y-6" ref={pointsRef}>

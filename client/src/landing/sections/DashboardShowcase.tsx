@@ -57,7 +57,7 @@ export function DashboardShowcase() {
               A live view of your <span className="italic text-[color:var(--gold)]">entire portfolio.</span>
             </h2>
             <p className="mt-5 text-lg leading-relaxed text-white/70">
-              Occupancy, collection rate, outstanding balances, and owner payouts — every number is
+              Occupancy, collection rate, outstanding balances, and owner payouts. Every number is
               derived from real invoices, payments, and leases, not a manual summary someone updates.
             </p>
 
