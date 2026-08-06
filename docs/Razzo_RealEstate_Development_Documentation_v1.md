@@ -1,6 +1,6 @@
-# Razzo Real Estate Management System (EstateFlow) – Development System Documentation (Version 1.0)
+# RazzoProperty – Development System Documentation (Version 1.0)
 
-EstateFlow (Razzo) is a multi-tenant property and rental management platform for landlords, property managers, and their staff. It unifies property, unit, tenant, and lease records; recurring rent billing; automated tenant reminders; maintenance and vendor coordination; and financial reporting behind one web application. The backend is a Node.js/Express 5 REST API backed by MySQL; the frontend is a React 19 + TypeScript single-page application built with Vite. This document is intended as a development blueprint and onboarding reference for engineers joining the project.
+RazzoProperty is a multi-tenant property and rental management platform for landlords, property managers, and their staff. It unifies property, unit, tenant, and lease records; recurring rent billing; automated tenant reminders; maintenance and vendor coordination; and financial reporting behind one web application. The backend is a Node.js/Express 5 REST API backed by MySQL; the frontend is a React 19 + TypeScript single-page application built with Vite. This document is intended as a development blueprint and onboarding reference for engineers joining the project.
 
 ## Repository Status
 
@@ -18,11 +18,11 @@ As of commit `f98d13c` on `main` (Razzo-Africa-Ltd/razzo-realestate, pushed 2026
 
 **Backend** (`server/`): Node.js, Express 5, MySQL via `mysql2`, `jsonwebtoken` (auth), `bcryptjs` (password hashing), `node-cron` (scheduled invoice generation and reminder sweeps), `nodemailer` (SMTP email sending), Helmet + CORS + `express-rate-limit` (security middleware), `express-validator`, Multer (file uploads), Winston + Morgan (logging).
 
-**External integrations**: Africa's Talking (SMS, custom client in `server/src/integrations/africastalking.client.js`), SMTP email (`server/src/integrations/smtp.client.js`). A payment gateway integration (PesaPal) is planned but not yet built - see section 12.
+**External integrations**: AdvantaSMS (SMS, custom client in `server/src/integrations/advantasms.client.js`), SMTP email (`server/src/integrations/smtp.client.js`). Africa's Talking (`server/src/integrations/africastalking.client.js`) is still present in the codebase but is no longer the active SMS provider. A payment gateway integration (PesaPal) is planned but not yet built - see section 12.
 
 ## 1. System Vision
 
-System Vision describes the problem EstateFlow solves and the operating assumptions behind its architecture.
+System Vision describes the problem RazzoProperty solves and the operating assumptions behind its architecture.
 
 ```mermaid
 flowchart LR
@@ -46,7 +46,7 @@ business rules + SQL"]
     end
 
     DB[("MySQL")]
-    SMS["Africa's Talking (SMS)"]
+    SMS["AdvantaSMS (SMS)"]
     EMAIL["SMTP (Email)"]
 
     UI --> APIC --> ROUTES --> MW --> REPOS --> DB
@@ -122,7 +122,7 @@ sequenceDiagram
     participant Billing as billing.repository.js
     participant Sweep as smsReminder.service.js
     participant DB as MySQL
-    participant SMS as Africa's Talking
+    participant SMS as AdvantaSMS
     participant Email as SMTP
 
     Cron->>Billing: generateDueInvoices() (7am)
@@ -187,7 +187,7 @@ Owner-facing data is a distinct concern from tenant-facing operations.
 Configuration is stored generically so new settings surfaces do not require schema changes.
 
 - Organization-scoped system settings stored as generic (key, group, JSON value) rows
-- A pluggable integrations table currently holding SMS (Africa’s Talking) and Email (SMTP) credentials, in the same shape a future payment gateway integration will use
+- A pluggable integrations table currently holding SMS (AdvantaSMS) and Email (SMTP) credentials, in the same shape a future payment gateway integration will use
 - Role-based access to the Settings area, with an audit log of settings changes
 - A dedicated Rent Collection Automation page (billing rules, reminder timeline and templates, recipient rules, and a live automation preview) replacing an earlier multi-tab configuration modal
 

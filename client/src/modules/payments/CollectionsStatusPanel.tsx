@@ -3,6 +3,7 @@ import { MessageSquare } from 'lucide-react'
 import { toast } from 'sonner'
 import { workflowsApi } from '../../api'
 import type { CollectionsStatusTenant } from '../../api/workflows'
+import { AllocatePaymentModal } from './AllocatePaymentModal'
 
 function money(value: number) {
   return `KES ${new Intl.NumberFormat('en-KE').format(value)}`
@@ -26,17 +27,19 @@ function stageLabel(stage: string) {
 export function CollectionsStatusPanel() {
   const [tenants, setTenants] = useState<CollectionsStatusTenant[]>([])
   const [isLoading, setIsLoading] = useState(true)
+  const [payingTenant, setPayingTenant] = useState<CollectionsStatusTenant | null>(null)
+
+  function load() {
+    return workflowsApi.collectionsStatus()
+      .then(({ data }) => setTenants(data.data))
+      .catch(() => toast.warning('Collections status could not be loaded.'))
+  }
 
   useEffect(() => {
     let active = true
-    workflowsApi.collectionsStatus()
-      .then(({ data }) => {
-        if (active) setTenants(data.data)
-      })
-      .catch(() => toast.warning('Collections status could not be loaded.'))
-      .finally(() => {
-        if (active) setIsLoading(false)
-      })
+    load().finally(() => {
+      if (active) setIsLoading(false)
+    })
     return () => {
       active = false
     }
@@ -61,6 +64,7 @@ export function CollectionsStatusPanel() {
               <strong>{tenant.tenantName}</strong>
               <span>{tenant.unit}</span>
               <strong className="collections-tenant-total">{money(tenant.totalBalance)} owed</strong>
+              <button className="text-button" onClick={() => setPayingTenant(tenant)} type="button">Record payment</button>
             </div>
             <div className="settings-list">
               {tenant.charges.map((charge) => {
@@ -83,6 +87,17 @@ export function CollectionsStatusPanel() {
           </div>
         ))}
       </div>
+
+      {payingTenant ? (
+        <AllocatePaymentModal
+          key={payingTenant.tenantId}
+          onAllocated={() => load()}
+          onClose={() => setPayingTenant(null)}
+          tenantId={payingTenant.tenantId}
+          tenantName={payingTenant.tenantName}
+          totalBalance={payingTenant.totalBalance}
+        />
+      ) : null}
     </div>
   )
 }

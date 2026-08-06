@@ -64,6 +64,7 @@ export function PropertiesPage({
         sewerType: selectedProperty.sewerType || '',
         amenityIds: (selectedProperty.amenities || []).map((amenity) => String(amenity.id)).join(','),
         utilityChargeTypes: (selectedProperty.utilityChargeTypes || []).join(','),
+        waterPricingMode: selectedProperty.waterPricingMode || 'Flat',
         waterPrice: String(selectedProperty.utilityPrices?.Water ?? ''),
         garbagePrice: String(selectedProperty.utilityPrices?.Garbage ?? ''),
         securityPrice: String(selectedProperty.utilityPrices?.Security ?? ''),

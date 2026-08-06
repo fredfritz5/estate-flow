@@ -456,4 +456,35 @@ export const createTenantWithLease = async (values: FormValues) => {
   return tenantToRow(response.data as TenantRecord)
 }
 
+export type MeterReading = {
+  id: number
+  unitId: number
+  chargeType: string
+  periodStart: string
+  previousReading: number
+  currentReading: number
+  ratePerUnit: number
+  amount: number
+  recordedByUserId: string | null
+  createdAt: string
+}
+
+export const getLatestMeterReading = (unitId: string | number) =>
+  apiClient.get<MeterReading | null>(`/rentals/units/${unitId}/meter-readings/latest`)
+
+export const recordMeterReading = (unitId: string | number, currentReading: number) =>
+  apiClient.post<MeterReading>(`/rentals/units/${unitId}/meter-readings`, { currentReading })
+
+export type AllocatePaymentResult = {
+  allocated: number
+  invoicesCovered: { id: number; chargeType: string; invoiceNumber: string }[]
+  payments: { id: number; invoiceId: number }[]
+}
+
+// One lump sum, split oldest-charge-first across whatever a tenant currently owes (rent,
+// water, other fees together) - staff record what was actually paid, the server figures out
+// which invoices it covers instead of paying each one separately.
+export const allocatePayment = (payload: { tenantId: number; amount: number; channel: string; paymentDate?: string; referenceNumber?: string }) =>
+  apiClient.post<AllocatePaymentResult>('/rentals/payments/allocate', payload)
+
 export type { RentalModule }

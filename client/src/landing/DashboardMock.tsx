@@ -22,7 +22,7 @@ const charges = [
 export function DashboardMock({
   compact = false,
   animateKpis = false,
-  label = 'app.estateflow.io/dashboard',
+  label = 'app.razzoproperty.io/dashboard',
 }: {
   compact?: boolean
   animateKpis?: boolean

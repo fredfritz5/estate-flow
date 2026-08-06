@@ -17,7 +17,7 @@ export const env = {
   refreshTokenExpiresIn: process.env.REFRESH_TOKEN_EXPIRES_IN || '7d',
   dbHost: process.env.DB_HOST || '127.0.0.1',
   dbPort: Number(process.env.DB_PORT || 3306),
-  dbName: process.env.DB_NAME || 'estateflow',
+  dbName: process.env.DB_NAME || 'razzoproperty',
   dbUser: process.env.DB_USER || 'root',
   dbPassword: process.env.DB_PASSWORD || '',
   dbPoolSize: Number(process.env.DB_POOL_SIZE || 10),

@@ -62,7 +62,7 @@ apiClient.interceptors.response.use(
       return apiClient(request)
     } catch (refreshError) {
       clearAccessToken()
-      window.dispatchEvent(new Event('estateflow:session-expired'))
+      window.dispatchEvent(new Event('razzoproperty:session-expired'))
       return Promise.reject(refreshError)
     }
   },

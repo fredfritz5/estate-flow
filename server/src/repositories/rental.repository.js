@@ -365,6 +365,12 @@ export async function findUnitOccupancy(organizationId, unitId) {
     [unit.propertyId],
   )
   unit.propertyAmenities = amenityRows.map((row) => ({ id: row.id, name: row.name }))
+  const [waterPriceRows] = await db.execute(
+    `SELECT pricing_mode, amount FROM property_utility_prices WHERE property_id = ? AND charge_type = 'Water' LIMIT 1`,
+    [unit.propertyId],
+  )
+  unit.waterPricingMode = waterPriceRows[0]?.pricing_mode || 'Flat'
+  unit.waterRatePerUnit = waterPriceRows[0] ? Number(waterPriceRows[0].amount) : null
   return unit
 }
 
@@ -1101,6 +1107,76 @@ export async function recordPayment(organizationId, payment, recordedByUserId) {
     return {
       payment: payments.find((row) => row.id === result.insertId),
       invoice: invoice ? invoices.find((row) => row.id === Number(invoiceId)) : null,
+    }
+  } catch (error) {
+    if (connection) await connection.rollback()
+    throw error
+  } finally {
+    connection.release()
+  }
+}
+
+// Records one lump-sum payment against everything a tenant currently owes, split across
+// however many invoices it takes to cover it - a tenant paying rent and a utility bill
+// together doesn't need staff to hunt down and pay each invoice separately. Oldest charge
+// first; Rent settles before other charge types on a due-date tie, matching the order a
+// landlord would naturally expect (rent arrears aren't allowed to hide behind a paid utility
+// bill). Caps at the total outstanding - no overpayment/credit concept yet, rejected instead
+// with a clear message so nothing silently vanishes.
+export async function allocatePayment(organizationId, { tenantId, amount, channel, paymentDate, referenceNumber, status }, recordedByUserId) {
+  const totalAmount = Number(amount)
+  if (!Number.isFinite(totalAmount) || totalAmount <= 0) {
+    throw httpError(400, 'Payment amount must be greater than zero.')
+  }
+
+  const connection = await db.getConnection()
+  try {
+    await connection.beginTransaction()
+    const [invoiceRows] = await connection.execute(
+      `SELECT i.id, i.charge_type, i.amount_due, i.amount_paid, i.due_date
+       FROM invoices i
+       JOIN leases l ON l.id = i.lease_id AND l.status IN ('Active', 'Renewed')
+       WHERE l.tenant_id = ? AND i.organization_id = ? AND i.status IN ('Unpaid', 'PartiallyPaid', 'Overdue')
+       ORDER BY i.due_date ASC, (i.charge_type = 'Rent') DESC, i.id ASC
+       FOR UPDATE`,
+      [tenantId, organizationId],
+    )
+    if (!invoiceRows.length) throw httpError(400, 'This tenant has no outstanding charges.')
+
+    const totalOutstanding = invoiceRows.reduce((sum, row) => sum + Math.max(Number(row.amount_due) - Number(row.amount_paid), 0), 0)
+    if (totalAmount > totalOutstanding + 0.01) {
+      throw httpError(400, `Amount (${totalAmount}) exceeds the total outstanding balance (${totalOutstanding}).`)
+    }
+
+    let remaining = totalAmount
+    const paymentIds = []
+    for (const invoice of invoiceRows) {
+      if (remaining <= 0) break
+      const balance = Math.max(Number(invoice.amount_due) - Number(invoice.amount_paid), 0)
+      if (balance <= 0) continue
+      const applied = Math.min(remaining, balance)
+      const [result] = await connection.execute(
+        `INSERT INTO payments
+          (organization_id, invoice_id, sale_id, amount, channel, reference_number, status, recorded_by_user_id, paid_at)
+         VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?)`,
+        [organizationId, invoice.id, applied, channel, referenceNumber || null, status || 'Completed', recordedByUserId || null, paymentDate || new Date()],
+      )
+      paymentIds.push({ paymentId: result.insertId, invoiceId: invoice.id })
+      remaining -= applied
+    }
+
+    for (const { paymentId, invoiceId } of paymentIds) {
+      await refreshInvoicePaymentStatus(invoiceId, connection)
+      await syncPaymentJournal(organizationId, paymentId, connection)
+    }
+    await connection.commit()
+
+    const invoices = await listInvoices(organizationId)
+    const payments = await listPayments(organizationId)
+    return {
+      allocated: totalAmount,
+      invoicesCovered: paymentIds.map(({ invoiceId }) => invoices.find((row) => row.id === invoiceId)).filter(Boolean),
+      payments: paymentIds.map(({ paymentId }) => payments.find((row) => row.id === paymentId)).filter(Boolean),
     }
   } catch (error) {
     if (connection) await connection.rollback()

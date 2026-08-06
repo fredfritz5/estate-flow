@@ -66,11 +66,11 @@ export function createApp() {
   )
 
   app.get('/health', (req, res) => {
-    res.json({ ok: true, service: 'estateflow-api' })
+    res.json({ ok: true, service: 'razzoproperty-api' })
   })
 
   app.get('/api/v1/health', (req, res) => {
-    res.json({ ok: true, service: 'estateflow-api', version: 'v1' })
+    res.json({ ok: true, service: 'razzoproperty-api', version: 'v1' })
   })
 
   app.use('/api/v1/auth', authRouter)

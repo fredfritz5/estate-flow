@@ -1,7 +1,7 @@
 import bcrypt from 'bcryptjs'
 import { randomUUID } from 'node:crypto'
 import { db } from '../config/database.js'
-import { sendSms } from '../integrations/africastalking.client.js'
+import { sendSms } from '../integrations/advantasms.client.js'
 import { getPermissionsForRole } from '../security/permissions.js'
 
 function parseJson(value) {
@@ -206,32 +206,32 @@ export async function upsertIntegration(organizationId, integration, userId) {
   return integrations.find((candidate) => candidate.providerKey === integration.providerKey)
 }
 
-// Sends a real SMS using whatever Africa's Talking credentials are currently SAVED for
-// this organization (not whatever's typed but unsaved in the form) - "Save" then "Test
+// Sends a real SMS using whatever AdvantaSMS credentials are currently SAVED for this
+// organization (not whatever's typed but unsaved in the form) - "Save" then "Test
 // connection" is the conventional flow, and it means the result reflects what the daily
 // reminder cron will actually use. On a real send, flips status to Connected/Error so
 // that badge stops being cosmetic and starts meaning something.
 export async function sendTestSms(organizationId, phoneNumber) {
   const integrations = await listIntegrations(organizationId)
-  const integration = integrations.find((candidate) => candidate.providerKey === 'africastalking')
+  const integration = integrations.find((candidate) => candidate.providerKey === 'advantasms')
   if (!integration) {
-    return { status: 'Failed', error: 'Africa\'s Talking has not been set up yet. Save your credentials first.' }
+    return { status: 'Failed', error: 'AdvantaSMS has not been set up yet. Save your credentials first.' }
   }
 
-  const { username, apiKey, senderId } = integration.configValues || {}
-  if (!username || !apiKey) {
-    return { status: 'Failed', error: 'Username and API key are required. Save your credentials first.' }
+  const { baseUrl, partnerId, apiKey, shortcode } = integration.configValues || {}
+  if (!baseUrl || !partnerId || !apiKey || !shortcode) {
+    return { status: 'Failed', error: 'Base URL, partner ID, API key, and shortcode are all required. Save your credentials first.' }
   }
 
   const result = await sendSms(
-    { username, apiKey, senderId },
+    { baseUrl, partnerId, apiKey, shortcode },
     phoneNumber,
-    'This is a test message from EstateFlow confirming your Africa\'s Talking connection is working.',
+    'This is a test message from RazzoProperty confirming your AdvantaSMS connection is working.',
   )
 
   if (organizationId != null) {
     await db.execute(
-      `UPDATE integration_settings SET status = ? WHERE organization_id = ? AND provider_key = 'africastalking'`,
+      `UPDATE integration_settings SET status = ? WHERE organization_id = ? AND provider_key = 'advantasms'`,
       [result.status === 'Sent' ? 'Connected' : 'Error', organizationId],
     )
   }

@@ -17,7 +17,7 @@ export function FinalCTA() {
               Ready to run your <span className="italic text-[color:var(--gold)]">portfolio properly?</span>
             </h2>
             <p className="mt-5 text-lg leading-relaxed text-white/80" data-cta-item>
-              Set up your organization in minutes, or sign in if you're already on EstateFlow.
+              Set up your organization in minutes, or sign in if you're already on RazzoProperty.
             </p>
             <div className="mt-8 flex flex-wrap gap-3" data-cta-item>
               <NavLink

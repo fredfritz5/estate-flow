@@ -10,16 +10,16 @@ const demoPassword = 'Password123!'
 const demoUsers = [
   // Razzo's own operational staff for the razzo-africa organization. This admin
   // account has full rights within its own org, same as any customer org's admin.
-  ['usr_001', 'Maya Wanjiru', 'admin@estateflow.test', roles.SUPER_ADMIN, {}],
-  ['usr_002', 'Peter Mwangi', 'manager@estateflow.test', roles.PROPERTY_MANAGER, {}],
-  ['usr_003', 'Amina Otieno', 'accountant@estateflow.test', roles.ACCOUNTANT, {}],
-  ['usr_004', 'Daniel Kariuki', 'sales@estateflow.test', roles.SALES_AGENT, {}],
-  ['usr_005', 'Grace Njeri', 'maintenance@estateflow.test', roles.MAINTENANCE_OFFICER, {}],
-  ['usr_006', 'Samuel Ochieng', 'owner@estateflow.test', roles.PROPERTY_OWNER, {}],
-  ['usr_007', 'Leah Achieng', 'tenant@estateflow.test', roles.TENANT, {}],
+  ['usr_001', 'Maya Wanjiru', 'admin@razzoproperty.test', roles.SUPER_ADMIN, {}],
+  ['usr_002', 'Peter Mwangi', 'manager@razzoproperty.test', roles.PROPERTY_MANAGER, {}],
+  ['usr_003', 'Amina Otieno', 'accountant@razzoproperty.test', roles.ACCOUNTANT, {}],
+  ['usr_004', 'Daniel Kariuki', 'sales@razzoproperty.test', roles.SALES_AGENT, {}],
+  ['usr_005', 'Grace Njeri', 'maintenance@razzoproperty.test', roles.MAINTENANCE_OFFICER, {}],
+  ['usr_006', 'Samuel Ochieng', 'owner@razzoproperty.test', roles.PROPERTY_OWNER, {}],
+  ['usr_007', 'Leah Achieng', 'tenant@razzoproperty.test', roles.TENANT, {}],
   // A separate platform-level account: Razzo-the-SaaS-operator support/ops access,
   // distinct from Razzo-the-customer's own org admin above.
-  ['usr_000', 'Platform Operations', 'platform@estateflow.test', roles.SUPER_ADMIN, { isPlatformAdmin: true }],
+  ['usr_000', 'Platform Operations', 'platform@razzoproperty.test', roles.SUPER_ADMIN, { isPlatformAdmin: true }],
 ]
 
 export async function seedDatabase() {
@@ -93,7 +93,7 @@ export async function seedDatabase() {
     }
 
     const systemSettings = [
-      ['organization.profile', 'organization', { companyName: 'EstateFlow Demo', region: 'Kenya', defaultCurrency: 'KES' }],
+      ['organization.profile', 'organization', { companyName: 'RazzoProperty Demo', region: 'Kenya', defaultCurrency: 'KES' }],
       ['billing.defaults', 'billing', { billingFrequency: 'Monthly', invoiceDueDay: 5, receiptNumbering: 'Automatic' }],
       ['storage.local', 'storage', { driver: 'local', path: 'server/uploads', maxFileSizeMb: 10 }],
       ['security.session', 'security', { jwtExpiry: '15m', refreshExpiry: '7d', requireStrongPasswords: true }],

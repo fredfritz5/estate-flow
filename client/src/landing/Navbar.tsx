@@ -38,7 +38,7 @@ export function Navbar() {
           <span className="grid h-9 w-9 place-items-center rounded-xl bg-brand-gradient shadow-glow">
             <Building2 className="h-5 w-5 text-white" strokeWidth={2.2} />
           </span>
-          <span className="font-display text-xl font-semibold tracking-tight">EstateFlow</span>
+          <span className="font-display text-xl font-semibold tracking-tight">RazzoProperty</span>
         </NavLink>
 
         <nav className="hidden items-center gap-9 lg:flex">

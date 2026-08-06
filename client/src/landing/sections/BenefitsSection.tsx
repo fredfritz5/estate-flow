@@ -27,7 +27,7 @@ export function BenefitsSection() {
       <div className="mx-auto max-w-7xl px-6">
         <div className="max-w-2xl">
           <span className="text-xs font-semibold uppercase tracking-[0.22em] text-[color:var(--emerald-brand)]">
-            Why EstateFlow
+            Why RazzoProperty
           </span>
           <h2 className="mt-4 text-4xl font-medium leading-[1.05] md:text-5xl">
             Built for property businesses that <span className="text-gradient-brand italic">take operations seriously.</span>

@@ -60,7 +60,7 @@ settingsRouter.post('/integrations', async (req, res) => {
   res.status(201).json(integration)
 })
 
-settingsRouter.post('/integrations/africastalking/test', async (req, res) => {
+settingsRouter.post('/integrations/sms/test', async (req, res) => {
   if (!req.body.phoneNumber) return res.status(400).json({ message: 'A phone number is required.' })
   const result = await sendTestSms(resolveOrgScope(req), req.body.phoneNumber)
   if (result.status !== 'Sent') return res.status(422).json({ ...result, message: result.error || 'Test SMS could not be sent.' })

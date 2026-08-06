@@ -17,7 +17,7 @@ const setupSections = [
     title: 'Organization profile',
     icon: Building2,
     status: 'Configured',
-    items: ['Company name: EstateFlow Demo', 'Default region: Kenya', 'Default currency: KES'],
+    items: ['Company name: RazzoProperty Demo', 'Default region: Kenya', 'Default currency: KES'],
   },
   {
     title: 'Access control',

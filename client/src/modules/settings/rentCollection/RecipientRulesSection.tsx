@@ -10,12 +10,16 @@ export function RecipientRulesSection({
   onSave,
   smsConnected,
   emailConnected,
+  onConfigureSms,
+  onConfigureEmail,
 }: {
   value: RecipientRules
   onChange: (next: RecipientRules) => void
   onSave: () => void
   smsConnected: boolean
   emailConnected: boolean
+  onConfigureSms: () => void
+  onConfigureEmail: () => void
 }) {
   return (
     <div className="panel rc-section">
@@ -76,8 +80,11 @@ export function RecipientRulesSection({
               onChange={(event) => onChange({ ...value, channelsEnabled: { ...value.channelsEnabled, SMS: event.target.checked } })}
               type="checkbox"
             />
-            SMS
+            SMS (AdvantaSMS)
             <span className={`status-pill status-${smsConnected ? 'connected' : 'pending'}`}>{smsConnected ? 'Connected' : 'Not connected'}</span>
+            <button className="text-button rc-channel-config-button" onClick={onConfigureSms} type="button">
+              {smsConnected ? 'Edit credentials' : 'Connect'}
+            </button>
           </label>
           <label className="checkbox-inline">
             <input
@@ -87,6 +94,9 @@ export function RecipientRulesSection({
             />
             Email
             <span className={`status-pill status-${emailConnected ? 'connected' : 'pending'}`}>{emailConnected ? 'Connected' : 'Not connected'}</span>
+            <button className="text-button rc-channel-config-button" onClick={onConfigureEmail} type="button">
+              {emailConnected ? 'Edit credentials' : 'Connect'}
+            </button>
           </label>
           <p className="field-help">
             Turning a channel off here overrides every reminder point at once, even ones with that channel active individually.

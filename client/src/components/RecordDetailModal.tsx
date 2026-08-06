@@ -108,7 +108,7 @@ export function RecordDetailModal({
         <div className="record-detail-body">
           <div className="print-document-heading">
             <div>
-              <span>EstateFlow</span>
+              <span>RazzoProperty</span>
               <h1>{printableLabel(moduleName)}</h1>
             </div>
             <div>

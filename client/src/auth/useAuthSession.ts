@@ -11,7 +11,7 @@ const BYPASS_AUTH = import.meta.env.VITE_BYPASS_AUTH === 'true'
 const DEV_USER: User = {
   id: 'dev-user',
   name: 'Dev Admin',
-  email: 'dev@estateflow.test',
+  email: 'dev@razzoproperty.test',
   role: 'Super Admin',
   status: 'Active',
   organizationId: 1,
@@ -71,8 +71,8 @@ export function useAuthSession() {
   }, [])
 
   useEffect(() => {
-    window.addEventListener('estateflow:session-expired', clearSession)
-    return () => window.removeEventListener('estateflow:session-expired', clearSession)
+    window.addEventListener('razzoproperty:session-expired', clearSession)
+    return () => window.removeEventListener('razzoproperty:session-expired', clearSession)
   }, [clearSession])
 
   async function runAuthRequest(request: () => Promise<{ data: { accessToken: string; user: User } }>) {

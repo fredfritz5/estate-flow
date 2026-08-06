@@ -17,15 +17,15 @@ function signToken(user) {
   return jwt.sign(
     { sub: user.id, role: user.role, orgId: user.organizationId, platformAdmin: user.isPlatformAdmin || undefined },
     env.jwtSecret,
-    { expiresIn: env.jwtExpiresIn, issuer: 'estateflow-api', audience: 'estateflow-web' },
+    { expiresIn: env.jwtExpiresIn, issuer: 'razzoproperty-api', audience: 'razzoproperty-web' },
   )
 }
 
 function signRefreshToken(user) {
   return jwt.sign({ sub: user.id, type: 'refresh' }, env.refreshTokenSecret, {
     expiresIn: env.refreshTokenExpiresIn,
-    issuer: 'estateflow-api',
-    audience: 'estateflow-web-refresh',
+    issuer: 'razzoproperty-api',
+    audience: 'razzoproperty-web-refresh',
   })
 }
 
@@ -40,7 +40,7 @@ function readCookie(req, name) {
 }
 
 function setRefreshCookie(res, user) {
-  res.cookie('estateflow.refreshToken', signRefreshToken(user), {
+  res.cookie('razzoproperty.refreshToken', signRefreshToken(user), {
     httpOnly: true,
     secure: env.isProduction,
     sameSite: env.isProduction ? 'none' : 'lax',
@@ -141,13 +141,13 @@ authRouter.post(
 )
 
 authRouter.post('/refresh', async (req, res) => {
-  const refreshToken = readCookie(req, 'estateflow.refreshToken')
+  const refreshToken = readCookie(req, 'razzoproperty.refreshToken')
   if (!refreshToken) return res.status(401).json({ message: 'Refresh token is required.' })
 
   try {
     const payload = jwt.verify(refreshToken, env.refreshTokenSecret, {
-      issuer: 'estateflow-api',
-      audience: 'estateflow-web-refresh',
+      issuer: 'razzoproperty-api',
+      audience: 'razzoproperty-web-refresh',
     })
     const user = await findUserById(payload.sub)
     if (!user || user.status !== 'Active' || payload.type !== 'refresh') {
@@ -164,7 +164,7 @@ authRouter.post('/refresh', async (req, res) => {
 })
 
 authRouter.post('/logout', (req, res) => {
-  res.clearCookie('estateflow.refreshToken', { path: '/api' })
+  res.clearCookie('razzoproperty.refreshToken', { path: '/api' })
   res.status(204).end()
 })
 

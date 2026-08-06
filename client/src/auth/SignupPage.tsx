@@ -42,7 +42,7 @@ export function SignupPage({ error, isLoading, onClearError, onSignup }: SignupP
             <Building2 size={20} />
           </div>
           <div>
-            <strong>EstateFlow</strong>
+            <strong>RazzoProperty</strong>
             <span>Create your organization</span>
           </div>
         </div>

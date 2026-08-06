@@ -77,7 +77,7 @@ export function Hero() {
           </h1>
 
           <p className="mx-auto mt-7 max-w-xl text-lg leading-relaxed text-white/80" data-hero-el>
-            EstateFlow brings your entire rental operation together (properties, units, tenants,
+            RazzoProperty brings your entire rental operation together (properties, units, tenants,
             payments, maintenance, and accounting) with automated SMS reminders and a clear line
             between what a tenant pays and what an owner actually nets.
           </p>

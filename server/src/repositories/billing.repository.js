@@ -86,7 +86,7 @@ async function insertInvoiceIfMissing(lease, chargeType, amount, period, today) 
 // already invoiced.
 export async function generateDueInvoices() {
   const [leases] = await db.execute(
-    `SELECT l.id, l.organization_id, l.start_date, l.rent_amount, l.billing_frequency, u.property_id
+    `SELECT l.id, l.organization_id, l.start_date, l.rent_amount, l.billing_frequency, l.unit_id, u.property_id
      FROM leases l JOIN units u ON u.id = l.unit_id WHERE l.status IN ('Active', 'Renewed')`,
   )
 
@@ -115,13 +115,26 @@ export async function generateDueInvoices() {
     }
 
     const [utilityPrices] = await db.execute(
-      'SELECT charge_type, amount FROM property_utility_prices WHERE property_id = ?',
+      'SELECT charge_type, pricing_mode, amount FROM property_utility_prices WHERE property_id = ?',
       [lease.property_id],
     )
 
     for (const targetPeriod of periods) {
       if (await insertInvoiceIfMissing(lease, 'Rent', lease.rent_amount, targetPeriod, today)) created += 1
       for (const price of utilityPrices) {
+        if (price.charge_type === 'Water' && price.pricing_mode === 'Metered') {
+          // Billed from an actual meter reading, not a guessed flat amount - if staff hasn't
+          // recorded this period's reading yet, this unit's Water invoice simply doesn't
+          // appear yet rather than inventing a number. It appears on the next run once
+          // recordReading() has stored a reading for this exact period.
+          const [readingRows] = await db.execute(
+            `SELECT amount FROM unit_meter_readings WHERE unit_id = ? AND charge_type = 'Water' AND period_start = ?`,
+            [lease.unit_id, dateOnly(targetPeriod.periodStart)],
+          )
+          if (!readingRows[0]) continue
+          if (await insertInvoiceIfMissing(lease, 'Water', Number(readingRows[0].amount), targetPeriod, today)) created += 1
+          continue
+        }
         if (await insertInvoiceIfMissing(lease, price.charge_type, price.amount, targetPeriod, today)) created += 1
       }
     }

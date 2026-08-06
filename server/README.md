@@ -1,15 +1,15 @@
-# EstateFlow API
+# RazzoProperty API
 
-Express and MySQL API for the EstateFlow frontend. Routes use repository modules under `src/repositories`; `src/data/store.js` now supplies repeatable development seed data only.
+Express and MySQL API for the RazzoProperty frontend. Routes use repository modules under `src/repositories`; `src/data/store.js` now supplies repeatable development seed data only.
 
 ## MySQL Setup
 
 Create a database and least-privilege development account as a MySQL administrator:
 
 ```sql
-CREATE DATABASE estateflow CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
-CREATE USER 'estateflow_app'@'localhost' IDENTIFIED BY 'replace-with-a-strong-password';
-GRANT ALL PRIVILEGES ON estateflow.* TO 'estateflow_app'@'localhost';
+CREATE DATABASE razzoproperty CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+CREATE USER 'razzoproperty_app'@'localhost' IDENTIFIED BY 'replace-with-a-strong-password';
+GRANT ALL PRIVILEGES ON razzoproperty.* TO 'razzoproperty_app'@'localhost';
 FLUSH PRIVILEGES;
 ```
 

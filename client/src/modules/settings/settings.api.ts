@@ -78,7 +78,7 @@ export const settingsApi = {
     apiClient.post<IntegrationSetting>('/settings/integrations', payload),
   sendTestSms: (phoneNumber: string) =>
     apiClient.post<{ status: string; providerReference?: string; error?: string }>(
-      '/settings/integrations/africastalking/test',
+      '/settings/integrations/sms/test',
       { phoneNumber },
     ),
 }

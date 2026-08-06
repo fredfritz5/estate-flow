@@ -2,7 +2,9 @@ import { useEffect, useState } from 'react'
 import { ArrowLeft, Sparkles } from 'lucide-react'
 import { NavLink } from 'react-router-dom'
 import { toast } from 'sonner'
+import { FormModal } from '../../../components/FormModal'
 import { PageHeader } from '../../../components/PageHeader'
+import type { FormConfig, FormValues } from '../../../types'
 import { apiErrorMessage, workflowsApi } from '../../../api'
 import type { AutomationChannels, AutomationTrigger, AutomationTriggerInput } from '../../../api/workflows'
 import { settingsApi } from '../settings.api'
@@ -12,6 +14,31 @@ import { ReminderTimelineSection } from './ReminderTimelineSection'
 import { RecipientRulesSection } from './RecipientRulesSection'
 import type { RecipientRules } from './RecipientRulesSection'
 import { AutomationPreviewSection } from './AutomationPreviewSection'
+
+const smsCredentialsForm: FormConfig = {
+  title: 'Connect AdvantaSMS',
+  description: 'Enter the account details from your AdvantaSMS developer dashboard (Getting Started page). These are saved for this organization and used by every reminder and test message.',
+  submitLabel: 'Save & connect',
+  fields: [
+    { name: 'baseUrl', label: 'API base URL', type: 'text', required: true, placeholder: 'https://quicksms.advantasms.com' },
+    { name: 'partnerId', label: 'Partner ID', type: 'text', required: true },
+    { name: 'apiKey', label: 'API key', type: 'password', required: true },
+    { name: 'shortcode', label: 'Shortcode / Sender ID', type: 'text', required: true, helpText: 'The sender name/number your tenants will see the message come from.' },
+  ],
+}
+
+const emailCredentialsForm: FormConfig = {
+  title: 'Connect email (SMTP)',
+  description: 'Enter your outgoing mail server details.',
+  submitLabel: 'Save & connect',
+  fields: [
+    { name: 'smtpHost', label: 'SMTP host', type: 'text', required: true, placeholder: 'smtp.gmail.com' },
+    { name: 'smtpPort', label: 'SMTP port', type: 'number', required: true, placeholder: '587' },
+    { name: 'smtpUser', label: 'SMTP username', type: 'text', required: true },
+    { name: 'smtpPassword', label: 'SMTP password', type: 'password', required: true },
+    { name: 'fromAddress', label: 'From address', type: 'email', required: true, placeholder: 'billing@yourcompany.com' },
+  ],
+}
 
 const defaultBillingRules: BillingRules = {
   billingFrequency: 'Monthly',
@@ -40,6 +67,8 @@ export function RentCollectionPage() {
   const [smsConnected, setSmsConnected] = useState(false)
   const [emailConnected, setEmailConnected] = useState(false)
   const [isLoading, setIsLoading] = useState(true)
+  const [isSmsCredentialsOpen, setIsSmsCredentialsOpen] = useState(false)
+  const [isEmailCredentialsOpen, setIsEmailCredentialsOpen] = useState(false)
 
   function load() {
     return Promise.all([
@@ -52,13 +81,13 @@ export function RentCollectionPage() {
       const recipientsSetting = settingsRes.data.data.find((row) => row.key === 'rent_collection.recipients')
       if (billingSetting?.value) setBillingRules({ ...defaultBillingRules, ...(billingSetting.value as Partial<BillingRules>) })
       if (recipientsSetting?.value) setRecipientRules({ ...defaultRecipientRules, ...(recipientsSetting.value as Partial<RecipientRules>) })
-      const smsIntegration = integrationsRes.data.data.find((row) => row.providerKey === 'africastalking')
+      const smsIntegration = integrationsRes.data.data.find((row) => row.providerKey === 'advantasms')
       const emailIntegration = integrationsRes.data.data.find((row) => row.providerKey === 'smtp')
       // isEnabled alone can be stale (true even after credentials were cleared) - only call it
       // "Connected" if the actual credential fields are populated too.
-      const smsValues = (smsIntegration?.configValues || {}) as { username?: string; apiKey?: string }
+      const smsValues = (smsIntegration?.configValues || {}) as { baseUrl?: string; partnerId?: string; apiKey?: string; shortcode?: string }
       const emailValues = (emailIntegration?.configValues || {}) as { smtpHost?: string; smtpUser?: string }
-      setSmsConnected(Boolean(smsIntegration?.isEnabled && smsValues.username && smsValues.apiKey))
+      setSmsConnected(Boolean(smsIntegration?.isEnabled && smsValues.baseUrl && smsValues.partnerId && smsValues.apiKey && smsValues.shortcode))
       setEmailConnected(Boolean(emailIntegration?.isEnabled && emailValues.smtpHost && emailValues.smtpUser))
     })
   }
@@ -135,6 +164,49 @@ export function RentCollectionPage() {
       .catch(() => toast.error('Recipient rules could not be saved.'))
   }
 
+  function handleSaveSmsCredentials(values: FormValues) {
+    settingsApi.saveIntegration({
+      providerKey: 'advantasms',
+      providerName: 'AdvantaSMS',
+      category: 'SMS',
+      isEnabled: true,
+      configValues: {
+        baseUrl: String(values.baseUrl || '').trim(),
+        partnerId: String(values.partnerId || '').trim(),
+        apiKey: String(values.apiKey || '').trim(),
+        shortcode: String(values.shortcode || '').trim(),
+      },
+    })
+      .then(() => {
+        toast.success('AdvantaSMS connected.')
+        setIsSmsCredentialsOpen(false)
+        return load()
+      })
+      .catch((error) => toast.error(apiErrorMessage(error, 'AdvantaSMS credentials could not be saved.')))
+  }
+
+  function handleSaveEmailCredentials(values: FormValues) {
+    settingsApi.saveIntegration({
+      providerKey: 'smtp',
+      providerName: 'Email (SMTP)',
+      category: 'Email',
+      isEnabled: true,
+      configValues: {
+        smtpHost: String(values.smtpHost || '').trim(),
+        smtpPort: String(values.smtpPort || '').trim(),
+        smtpUser: String(values.smtpUser || '').trim(),
+        smtpPassword: String(values.smtpPassword || '').trim(),
+        fromAddress: String(values.fromAddress || '').trim(),
+      },
+    })
+      .then(() => {
+        toast.success('Email connected.')
+        setIsEmailCredentialsOpen(false)
+        return load()
+      })
+      .catch((error) => toast.error(apiErrorMessage(error, 'Email credentials could not be saved.')))
+  }
+
   return (
     <div className="rc-page">
       <PageHeader
@@ -163,6 +235,8 @@ export function RentCollectionPage() {
           <RecipientRulesSection
             emailConnected={emailConnected}
             onChange={setRecipientRules}
+            onConfigureEmail={() => setIsEmailCredentialsOpen(true)}
+            onConfigureSms={() => setIsSmsCredentialsOpen(true)}
             onSave={handleSaveRecipientRules}
             smsConnected={smsConnected}
             value={recipientRules}
@@ -185,6 +259,19 @@ export function RentCollectionPage() {
           </div>
         </div>
       )}
+
+      <FormModal
+        config={smsCredentialsForm}
+        isOpen={isSmsCredentialsOpen}
+        onClose={() => setIsSmsCredentialsOpen(false)}
+        onSubmit={handleSaveSmsCredentials}
+      />
+      <FormModal
+        config={emailCredentialsForm}
+        isOpen={isEmailCredentialsOpen}
+        onClose={() => setIsEmailCredentialsOpen(false)}
+        onSubmit={handleSaveEmailCredentials}
+      />
     </div>
   )
 }

@@ -75,7 +75,7 @@ export function DashboardShowcase() {
 
           <div className="relative">
             <div className="absolute -inset-6 rounded-3xl bg-gradient-to-tr from-[color:var(--emerald-brand)]/30 via-transparent to-[color:var(--royal)]/40 blur-2xl" />
-            <DashboardMock animateKpis label="app.estateflow.io/portfolio" />
+            <DashboardMock animateKpis label="app.razzoproperty.io/portfolio" />
           </div>
         </div>
       </div>

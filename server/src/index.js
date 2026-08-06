@@ -22,7 +22,7 @@ const app = createApp()
 try {
   await checkDatabase()
   app.listen(env.port, () => {
-    console.log(`EstateFlow API listening on http://localhost:${env.port}`)
+    console.log(`RazzoProperty API listening on http://localhost:${env.port}`)
   })
 
   // Fires on one global daily schedule; each organization's own rent_collection.recipients

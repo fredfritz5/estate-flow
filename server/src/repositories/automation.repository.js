@@ -14,15 +14,18 @@ const DEFAULT_TRIGGERS = [
   { label: '14 days overdue', offsetDays: 14 },
 ]
 
+// {{amount}} is the combined total across every charge due at once (rent plus any utility
+// invoices sharing the same due date) - {{breakdown}} spells out what makes up that total, so
+// a tenant billed for both rent and water sees one clear figure, not a guess at what it covers.
 function defaultChannels(offsetDays) {
   const tone = offsetDays > 0
-    ? 'Hi {{tenant_name}}, your {{amount}} rent for {{unit_number}} was due on {{due_date}} and is now {{days_overdue}} day(s) overdue. Please pay via {{paybill}}, account {{account_number}}. Invoice {{invoice_number}}.'
+    ? 'Hi {{tenant_name}}, you owe {{amount}} for {{unit_number}} ({{breakdown}}), due {{due_date}}, now {{days_overdue}} day(s) overdue. Please pay via {{paybill}}, account {{account_number}}. Ref: {{invoice_number}}.'
     : offsetDays === 0
-      ? 'Hi {{tenant_name}}, your {{amount}} rent for {{unit_number}} is due today. Please pay via {{paybill}}, account {{account_number}}. Invoice {{invoice_number}}.'
-      : 'Hi {{tenant_name}}, a reminder that your {{amount}} rent for {{unit_number}} is due on {{due_date}}. Please pay via {{paybill}}, account {{account_number}}.'
+      ? 'Hi {{tenant_name}}, you owe {{amount}} for {{unit_number}} ({{breakdown}}), due today. Please pay via {{paybill}}, account {{account_number}}. Ref: {{invoice_number}}.'
+      : 'Hi {{tenant_name}}, a reminder that you owe {{amount}} for {{unit_number}} ({{breakdown}}), due {{due_date}}. Please pay via {{paybill}}, account {{account_number}}.'
   return {
     SMS: { active: true, body: tone },
-    Email: { active: false, subject: `Rent reminder - {{unit_number}}`, body: tone },
+    Email: { active: false, subject: `Payment reminder - {{unit_number}}`, body: tone },
   }
 }
 

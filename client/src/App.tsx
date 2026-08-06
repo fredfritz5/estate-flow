@@ -37,12 +37,12 @@ function App() {
   return (
     <BrowserRouter>
       <Toaster richColors closeButton position="top-right" />
-      <EstateFlowApp />
+      <RazzoPropertyApp />
     </BrowserRouter>
   )
 }
 
-function EstateFlowApp() {
+function RazzoPropertyApp() {
   const { clearError, error, isLoading, login, logout, platformLogin, signup, user } = useAuthSession()
   const [properties, setProperties] = useState<PropertyRecord[]>([])
   const [selectedPropertyId, setSelectedPropertyId] = useState('')
@@ -183,6 +183,7 @@ function EstateFlowApp() {
         })
         return prices
       })(),
+      waterPricingMode: (text('waterPricingMode') || existing?.waterPricingMode || 'Flat') as 'Flat' | 'Metered',
     }
 
     const previousProperties = properties

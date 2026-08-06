@@ -45,7 +45,7 @@ export function Sidebar({
             <Home size={20} />
           </div>
           <div className="brand-copy">
-            <strong>EstateFlow</strong>
+            <strong>RazzoProperty</strong>
             <span>Property ops</span>
           </div>
         </NavLink>

@@ -28,7 +28,8 @@ export const propertyFormConfig: FormConfig = {
     { name: 'internetReady', label: 'Internet ready', type: 'select', options: ['No', 'Yes'], helpText: 'Applies to every unit in this property.' },
     { name: 'sewerType', label: 'Sewer type', type: 'select', options: ['Mains', 'Septic', 'None'], helpText: 'Applies to every unit in this property.' },
     { name: 'utilityChargeTypes', label: 'Billable utility types', type: 'checkbox-group', wide: true, options: ['Water', 'Garbage', 'Security', 'Other'], defaultValue: 'Water,Garbage,Security,Other', helpText: 'Rent is always billed. Choose which other charges apply to units in this property - this controls what invoices can be raised for.' },
-    { name: 'waterPrice', label: 'Water price (per unit, per period)', type: 'number', min: 0, visibleWhen: { field: 'utilityChargeTypes', includes: 'Water' }, helpText: 'Billed automatically to every unit here alongside rent, on the same schedule.' },
+    { name: 'waterPricingMode', label: 'Water billing method', type: 'select', options: ['Flat', 'Metered'], defaultValue: 'Flat', visibleWhen: { field: 'utilityChargeTypes', includes: 'Water' }, helpText: 'Flat: the same price every period. Metered: billed from actual meter readings entered per unit - set the rate below, then record readings from each unit’s page.' },
+    { name: 'waterPrice', label: 'Water price or rate (KES)', type: 'number', min: 0, visibleWhen: { field: 'utilityChargeTypes', includes: 'Water' }, helpText: 'A flat fee per period, or - if Metered above - the rate charged per unit of consumption.' },
     { name: 'garbagePrice', label: 'Garbage price (per unit, per period)', type: 'number', min: 0, visibleWhen: { field: 'utilityChargeTypes', includes: 'Garbage' } },
     { name: 'securityPrice', label: 'Security price (per unit, per period)', type: 'number', min: 0, visibleWhen: { field: 'utilityChargeTypes', includes: 'Security' } },
     { name: 'otherPrice', label: 'Other utility price (per unit, per period)', type: 'number', min: 0, visibleWhen: { field: 'utilityChargeTypes', includes: 'Other' } },
@@ -65,7 +66,8 @@ export const moduleFormConfigs = {
 
       { name: 'availabilityStatus', label: 'Availability', type: 'select', required: true, options: ['Vacant', 'Occupied', 'Reserved', 'UnderNotice', 'UnderMaintenance', 'OffMarket', 'Archived'] },
 
-      { name: 'waterMeterNumber', label: 'Water meter number', type: 'text' },
+      { name: 'waterMeterNumber', label: 'Water meter number', type: 'text', required: true },
+      { name: 'electricityMeterNumber', label: 'Electricity meter number', type: 'text', required: true },
     ],
   },
   tenants: {

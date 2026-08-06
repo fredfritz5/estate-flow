@@ -7,7 +7,8 @@ import { PageHeader } from '../../components/PageHeader'
 import { DataTable } from '../../components/DataTable'
 import { FormModal } from '../../components/FormModal'
 import { ConfirmModal } from '../../components/ConfirmModal'
-import { apiErrorMessage, formWithLookups, lookupsApi, rentalsApi } from '../../api'
+import { apiErrorMessage, formWithLookups, getLatestMeterReading, lookupsApi, recordMeterReading, rentalsApi } from '../../api'
+import type { MeterReading } from '../../api/rentals'
 import type { LookupCatalog } from '../../api/lookups'
 import { hasPermission } from '../../auth/permissions'
 import { moduleFormConfigs } from '../../config/moduleForms'
@@ -34,6 +35,10 @@ type UnitOccupancy = {
   currentTenantPhone: string | null
   currentTenantNationalId: string | null
   activeLeaseId: number | null
+  waterMeterNumber: string | null
+  electricityMeterNumber: string | null
+  waterPricingMode: 'Flat' | 'Metered'
+  waterRatePerUnit: number | null
 }
 
 type ReservationRecord = {
@@ -152,6 +157,11 @@ export function UnitDetailPage({ user }: { user: User | null }) {
   const [isSaleFormOpen, setIsSaleFormOpen] = useState(false)
   const [isConvertFormOpen, setIsConvertFormOpen] = useState(false)
 
+  const [latestReading, setLatestReading] = useState<MeterReading | null>(null)
+  const [isMeterFormOpen, setIsMeterFormOpen] = useState(false)
+  const [currentReadingInput, setCurrentReadingInput] = useState('')
+  const [isSavingReading, setIsSavingReading] = useState(false)
+
   function loadUnit() {
     if (!unitId) return
     apiClient.get<UnitOccupancy>(`/rentals/units/${unitId}/occupancy`)
@@ -189,6 +199,33 @@ export function UnitDetailPage({ user }: { user: User | null }) {
     else if (canReadSales) loadSalesActivity()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [unit?.id, unit?.listingType, canReadSales])
+
+  useEffect(() => {
+    if (!unit || unit.waterPricingMode !== 'Metered' || !unitId) return
+    getLatestMeterReading(unitId)
+      .then(({ data }) => setLatestReading(data))
+      .catch(() => toast.error('Latest meter reading could not be loaded.'))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [unit?.id, unit?.waterPricingMode])
+
+  function handleRecordReading() {
+    if (!unitId) return
+    const reading = Number(currentReadingInput)
+    if (!Number.isFinite(reading) || reading < 0) {
+      toast.error('Enter a valid current reading.')
+      return
+    }
+    setIsSavingReading(true)
+    recordMeterReading(unitId, reading)
+      .then(({ data }) => {
+        setLatestReading(data)
+        setCurrentReadingInput('')
+        setIsMeterFormOpen(false)
+        toast.success('Meter reading recorded.')
+      })
+      .catch((error) => toast.error(apiErrorMessage(error, 'Meter reading could not be saved.')))
+      .finally(() => setIsSavingReading(false))
+  }
 
   useEffect(() => {
     lookupsApi.list().then(({ data }) => setLookups(data)).catch(() => undefined)
@@ -252,8 +289,58 @@ export function UnitDetailPage({ user }: { user: User | null }) {
             <div><dt>Bathrooms</dt><dd>{unit.bathrooms}</dd></div>
             <div><dt>{unit.listingType === 'ForSale' ? 'Sale price' : 'Monthly rent'}</dt><dd>{money(unit.listingType === 'ForSale' ? unit.salePrice : unit.rentAmount)}</dd></div>
             <div><dt>Status</dt><dd><span className="status-pill">{unit.availabilityStatus}</span></dd></div>
+            <div><dt>Water meter number</dt><dd>{unit.waterMeterNumber || '—'}</dd></div>
+            <div><dt>Electricity meter number</dt><dd>{unit.electricityMeterNumber || '—'}</dd></div>
           </dl>
         </div>
+
+        {unit.waterPricingMode === 'Metered' ? (
+          <div className="panel property-detail-panel">
+            <div className="panel-heading compact">
+              <div>
+                <h2>Water metering</h2>
+                <p>Billed from actual consumption at KES {unit.waterRatePerUnit ?? '—'} per unit.</p>
+              </div>
+            </div>
+            <dl className="property-facts">
+              <div><dt>Last reading</dt><dd>{latestReading ? latestReading.currentReading : 'None recorded yet'}</dd></div>
+              <div><dt>Last period&apos;s amount</dt><dd>{latestReading ? money(latestReading.amount) : '—'}</dd></div>
+            </dl>
+            {isMeterFormOpen ? (
+              <div className="detail-stack">
+                <label className="field-label">
+                  Previous reading (read-only)
+                  <input disabled value={latestReading ? latestReading.currentReading : 0} />
+                </label>
+                <label className="field-label">
+                  Current reading
+                  <input
+                    autoFocus
+                    min={latestReading ? latestReading.currentReading : 0}
+                    onChange={(event) => setCurrentReadingInput(event.target.value)}
+                    type="number"
+                    value={currentReadingInput}
+                  />
+                </label>
+                {currentReadingInput && Number(currentReadingInput) >= (latestReading?.currentReading ?? 0) ? (
+                  <p className="field-help">
+                    Usage: {Number(currentReadingInput) - (latestReading?.currentReading ?? 0)} units &middot; Amount: {money((Number(currentReadingInput) - (latestReading?.currentReading ?? 0)) * (unit.waterRatePerUnit ?? 0))}
+                  </p>
+                ) : null}
+                <div className="form-actions">
+                  <button className="text-button" onClick={() => setIsMeterFormOpen(false)} type="button">Cancel</button>
+                  <button className="primary-button form-action-button" disabled={isSavingReading} onClick={handleRecordReading} type="button">
+                    Save reading
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <button className="secondary-action" onClick={() => setIsMeterFormOpen(true)} type="button">
+                Record meter reading
+              </button>
+            )}
+          </div>
+        ) : null}
 
         {unit.listingType === 'ForRent' ? (
           <div className="panel property-detail-panel">

@@ -50,17 +50,23 @@ async function syncPropertyAmenities(propertyId, amenityIds) {
 // full price set with exactly what was submitted. Only charge types the property still bills
 // (per utilityChargeTypes) get a row, so unchecking a charge type also clears its stale price
 // rather than leaving a price the invoice generator would otherwise still bill against.
-async function syncUtilityPrices(organizationId, propertyId, utilityPrices, utilityChargeTypes) {
+// Water alone can be Metered - amount then means "rate per unit of consumption" rather than a
+// flat fee; every other charge type is always Flat, since only water actually varies by usage.
+async function syncUtilityPrices(organizationId, propertyId, utilityPrices, utilityChargeTypes, waterPricingMode) {
   await db.execute('DELETE FROM property_utility_prices WHERE property_id = ?', [propertyId])
   if (!utilityPrices || typeof utilityPrices !== 'object') return
   const chargeTypes = Array.isArray(utilityChargeTypes) ? utilityChargeTypes : []
   const entries = Object.entries(utilityPrices)
     .filter(([chargeType, amount]) => chargeTypes.includes(chargeType) && Number(amount) > 0)
   if (!entries.length) return
-  const placeholders = entries.map(() => '(?, ?, ?, ?)').join(', ')
-  const params = entries.flatMap(([chargeType, amount]) => [organizationId, propertyId, chargeType, Number(amount)])
+  const placeholders = entries.map(() => '(?, ?, ?, ?, ?)').join(', ')
+  const params = entries.flatMap(([chargeType, amount]) => [
+    organizationId, propertyId, chargeType,
+    chargeType === 'Water' && waterPricingMode === 'Metered' ? 'Metered' : 'Flat',
+    Number(amount),
+  ])
   await db.execute(
-    `INSERT INTO property_utility_prices (organization_id, property_id, charge_type, amount) VALUES ${placeholders}`,
+    `INSERT INTO property_utility_prices (organization_id, property_id, charge_type, pricing_mode, amount) VALUES ${placeholders}`,
     params,
   )
 }
@@ -74,10 +80,11 @@ async function attachAmenities(property) {
   )
   property.amenities = amenityRows.map((row) => ({ id: row.id, name: row.name }))
   const [priceRows] = await db.execute(
-    'SELECT charge_type, amount FROM property_utility_prices WHERE property_id = ?',
+    'SELECT charge_type, pricing_mode, amount FROM property_utility_prices WHERE property_id = ?',
     [property.id],
   )
   property.utilityPrices = Object.fromEntries(priceRows.map((row) => [row.charge_type, Number(row.amount)]))
+  property.waterPricingMode = priceRows.find((row) => row.charge_type === 'Water')?.pricing_mode || 'Flat'
   property.internetReady = Boolean(property.internetReady)
   property.isActive = Boolean(property.isActive)
   property.utilityChargeTypes = Array.isArray(property.utilityChargeTypes)
@@ -120,7 +127,7 @@ export async function createProperty(organizationId, property) {
       JSON.stringify(property.utilityChargeTypes || ['Water', 'Garbage', 'Security', 'Other'])],
   )
   await syncPropertyAmenities(property.id, property.amenityIds)
-  await syncUtilityPrices(organizationId, property.id, property.utilityPrices, property.utilityChargeTypes)
+  await syncUtilityPrices(organizationId, property.id, property.utilityPrices, property.utilityChargeTypes, property.waterPricingMode)
   return findPropertyById(organizationId, property.id)
 }
 
@@ -144,7 +151,7 @@ export async function updateProperty(organizationId, id, property) {
   )
   if (!result.affectedRows) return null
   await syncPropertyAmenities(id, property.amenityIds)
-  await syncUtilityPrices(organizationId, id, property.utilityPrices, property.utilityChargeTypes)
+  await syncUtilityPrices(organizationId, id, property.utilityPrices, property.utilityChargeTypes, property.waterPricingMode)
   return findPropertyById(organizationId, id)
 }
 

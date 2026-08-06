@@ -16,7 +16,7 @@ export function Footer() {
             <span className="grid h-9 w-9 place-items-center rounded-xl bg-brand-gradient">
               <Building2 className="h-5 w-5" />
             </span>
-            <span className="font-display text-xl font-semibold">EstateFlow</span>
+            <span className="font-display text-xl font-semibold">RazzoProperty</span>
           </div>
           <p className="mt-5 max-w-sm text-sm leading-relaxed text-white/60">
             Multi-tenant rental operations for property managers, landlords, and real estate companies.
@@ -50,7 +50,7 @@ export function Footer() {
       </div>
       <div className="border-t border-white/10">
         <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-4 px-6 py-6 text-xs text-white/50 md:flex-row">
-          <div>&copy; {new Date().getFullYear()} EstateFlow. A Razzo platform.</div>
+          <div>&copy; {new Date().getFullYear()} RazzoProperty. A Razzo platform.</div>
         </div>
       </div>
     </footer>

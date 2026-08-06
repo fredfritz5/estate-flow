@@ -3,6 +3,7 @@ import { requireAuth, requirePermission, resolveOrgScope } from '../middleware/a
 import { validateBody } from '../middleware/validate.js'
 import { permissions } from '../security/permissions.js'
 import {
+  allocatePayment,
   createInvoice,
   createLease,
   createTenant,
@@ -30,6 +31,7 @@ import {
   updateTenant,
   updateUnit,
 } from '../repositories/rental.repository.js'
+import { getLatestReading, recordReading } from '../repositories/meterReading.repository.js'
 
 export const rentalRouter = Router()
 rentalRouter.use(requireAuth)
@@ -104,6 +106,24 @@ rentalRouter.get('/units/:id/occupancy', requirePermission(permissions.UNIT_READ
   const occupancy = await findUnitOccupancy(resolveOrgScope(req), req.params.id)
   if (!occupancy) return res.status(404).json({ message: 'Unit not found.' })
   return res.json(occupancy)
+})
+
+rentalRouter.get('/units/:id/meter-readings/latest', requirePermission(permissions.UNIT_READ), async (req, res) => {
+  const reading = await getLatestReading(resolveOrgScope(req), req.params.id)
+  return res.json(reading)
+})
+
+rentalRouter.post('/units/:id/meter-readings', requirePermission(permissions.UNIT_UPDATE), async (req, res, next) => {
+  try {
+    const reading = await recordReading(resolveOrgScope(req), {
+      unitId: req.params.id,
+      currentReading: req.body.currentReading,
+      recordedByUserId: req.user?.id,
+    })
+    return res.status(201).json(reading)
+  } catch (error) {
+    return next(error)
+  }
 })
 
 rentalRouter.get('/tenants', requirePermission(permissions.TENANT_READ), async (req, res) => {
@@ -209,6 +229,15 @@ rentalRouter.get('/payments', requirePermission(permissions.PAYMENT_READ), async
 rentalRouter.post('/payments', requirePermission(permissions.PAYMENT_WRITE), validateBody({ required: ['amount', 'channel'], positive: ['amount'], dates: ['paidAt'] }), async (req, res) => {
   const result = await recordPayment(resolveOrgScope(req), req.body, req.user?.id)
   res.status(201).json(result)
+})
+
+rentalRouter.post('/payments/allocate', requirePermission(permissions.PAYMENT_WRITE), validateBody({ required: ['tenantId', 'amount', 'channel'], positive: ['amount'] }), async (req, res, next) => {
+  try {
+    const result = await allocatePayment(resolveOrgScope(req), req.body, req.user?.id)
+    return res.status(201).json(result)
+  } catch (error) {
+    return next(error)
+  }
 })
 
 rentalRouter.put('/payments/:id', requirePermission(permissions.PAYMENT_WRITE), validateBody({ required: ['amount', 'channel'], positive: ['amount'], dates: ['paidAt'] }), async (req, res) => {

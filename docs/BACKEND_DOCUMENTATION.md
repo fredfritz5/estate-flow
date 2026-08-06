@@ -1,4 +1,4 @@
-# EstateFlow Backend Documentation
+# RazzoProperty Backend Documentation
 
 This document describes the backend that currently exists in `server/`: how to run it, how requests are authenticated, which endpoints are available, how data is stored, and which business side effects happen automatically.
 
@@ -35,8 +35,8 @@ REFRESH_TOKEN_SECRET=replace-with-a-different-long-random-secret
 REFRESH_TOKEN_EXPIRES_IN=7d
 DB_HOST=127.0.0.1
 DB_PORT=3306
-DB_NAME=estateflow
-DB_USER=estateflow_app
+DB_NAME=razzoproperty
+DB_USER=razzoproperty_app
 DB_PASSWORD=replace-with-a-strong-password
 DB_POOL_SIZE=10
 ```
@@ -76,7 +76,7 @@ The default API URL is `http://localhost:4000`. Health checks are available at `
 
 1. `POST /api/v1/auth/login` validates the email and password.
 2. A short-lived access token is returned in the JSON response.
-3. A refresh token is stored in the HTTP-only `estateflow.refreshToken` cookie.
+3. A refresh token is stored in the HTTP-only `razzoproperty.refreshToken` cookie.
 4. Protected requests send `Authorization: Bearer <access-token>`.
 5. `POST /api/v1/auth/refresh` uses the cookie to issue a new access token.
 6. `POST /api/v1/auth/logout` clears the refresh cookie.

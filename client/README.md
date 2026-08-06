@@ -1,4 +1,4 @@
-# EstateFlow Frontend
+# RazzoProperty Frontend
 
 React and TypeScript frontend for the Real Estate Management System. The source layout follows Section 4.2 of the technical documentation: shared infrastructure is centralized and business behavior is grouped by feature module.
 

@@ -19,8 +19,8 @@ export const demoCredentials = {
   password: 'Password123!',
   organizationSlug: 'razzo-africa',
   emails: [
-    'admin@estateflow.test', 'manager@estateflow.test', 'accountant@estateflow.test',
-    'sales@estateflow.test', 'maintenance@estateflow.test', 'owner@estateflow.test',
-    'tenant@estateflow.test',
+    'admin@razzoproperty.test', 'manager@razzoproperty.test', 'accountant@razzoproperty.test',
+    'sales@razzoproperty.test', 'maintenance@razzoproperty.test', 'owner@razzoproperty.test',
+    'tenant@razzoproperty.test',
   ],
 }

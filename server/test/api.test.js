@@ -29,7 +29,7 @@ after(async () => {
   await db.end()
 })
 
-async function login(email = 'admin@estateflow.test', organizationSlug = 'razzo-africa') {
+async function login(email = 'admin@razzoproperty.test', organizationSlug = 'razzo-africa') {
   const response = await fetch(`${baseUrl}/auth/login`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
@@ -43,7 +43,7 @@ async function login(email = 'admin@estateflow.test', organizationSlug = 'razzo-
   }
 }
 
-async function platformLogin(email = 'platform@estateflow.test') {
+async function platformLogin(email = 'platform@razzoproperty.test') {
   const response = await fetch(`${baseUrl}/auth/platform-login`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
@@ -136,7 +136,7 @@ test('scopes vacant inventory by administrator, owner, and tenant access', { ski
   assert.equal(admin.scope.type, 'portfolio')
   assert.ok(admin.data.some((unit) => unit.id === 101))
 
-  const ownerSession = await login('owner@estateflow.test')
+  const ownerSession = await login('owner@razzoproperty.test')
   const ownerResponse = await fetch(`${baseUrl}/rentals/vacancies`, {
     headers: { authorization: ownerSession.authorization },
   })
@@ -146,7 +146,7 @@ test('scopes vacant inventory by administrator, owner, and tenant access', { ski
   assert.ok(owner.data.length >= 1)
   assert.ok(owner.data.every((unit) => unit.propertyId === 'prop-riverside-heights'))
 
-  const tenantSession = await login('tenant@estateflow.test')
+  const tenantSession = await login('tenant@razzoproperty.test')
   const tenantResponse = await fetch(`${baseUrl}/rentals/vacancies`, {
     headers: { authorization: tenantSession.authorization },
   })
@@ -818,7 +818,7 @@ test('supports operational workflows for owners, maintenance, sales, accounting,
 })
 
 test('enforces module write permissions', { skip: !databaseAvailable }, async () => {
-  const session = await login('sales@estateflow.test')
+  const session = await login('sales@razzoproperty.test')
   const headers = { authorization: session.authorization, 'content-type': 'application/json' }
 
   const allowed = await fetch(`${baseUrl}/sales`, { headers })

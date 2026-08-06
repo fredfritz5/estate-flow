@@ -38,7 +38,7 @@ export function PlatformConsolePage({ onLogout, user }: { onLogout: () => void; 
             <ShieldCheck size={20} />
           </div>
           <div>
-            <strong>EstateFlow</strong>
+            <strong>RazzoProperty</strong>
             <span>Razzo platform operations</span>
           </div>
         </div>

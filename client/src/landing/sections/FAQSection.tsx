@@ -6,7 +6,7 @@ const faqs = [
   {
     question: 'Is our data separate from other organizations on the platform?',
     answer:
-      "Yes. Every organization's properties, tenants, invoices, and payments are fully isolated. Nothing is ever visible across workspaces, even though EstateFlow runs as one shared platform.",
+      "Yes. Every organization's properties, tenants, invoices, and payments are fully isolated. Nothing is ever visible across workspaces, even though RazzoProperty runs as one shared platform.",
   },
   {
     question: 'How do tenants get reminded to pay?',

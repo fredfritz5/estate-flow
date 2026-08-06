@@ -1,4 +1,4 @@
-const ACCESS_TOKEN_KEY = 'estateflow.accessToken'
+const ACCESS_TOKEN_KEY = 'razzoproperty.accessToken'
 
 export function getAccessToken() {
   return localStorage.getItem(ACCESS_TOKEN_KEY)

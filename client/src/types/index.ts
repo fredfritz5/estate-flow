@@ -37,6 +37,7 @@ export type PropertyRecord = {
   amenityIds?: number[]
   utilityChargeTypes?: string[]
   utilityPrices?: Record<string, number>
+  waterPricingMode?: 'Flat' | 'Metered'
   isActive?: boolean
 }
 

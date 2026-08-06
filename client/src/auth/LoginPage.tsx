@@ -81,7 +81,7 @@ export function LoginPage({ error, isLoading, onClearError, onLogin }: LoginPage
             <Home size={20} />
           </div>
           <div>
-            <strong>EstateFlow</strong>
+            <strong>RazzoProperty</strong>
             <span>Multi-tenant property operations</span>
           </div>
         </div>
