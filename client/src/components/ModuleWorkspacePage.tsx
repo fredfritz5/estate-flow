@@ -568,7 +568,7 @@ export function ModuleWorkspacePage({
           if (resolvingRow) {
             const target = resolvingRow
             setRows((current) => current.map((row) => row === target ? { ...row, status: 'Closed' } : row))
-            resolveMaintenanceRequest(target.id, resolveNote)
+            resolveMaintenanceRequest(target.id!, resolveNote)
               .then((data) => {
                 setRows((current) => current.map((row) => row.id === target.id ? data : row))
                 toast.success(`${target.primary} marked resolved.`)

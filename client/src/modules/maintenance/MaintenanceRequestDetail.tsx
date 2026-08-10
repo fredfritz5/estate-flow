@@ -392,7 +392,7 @@ export function MaintenanceRequestDetail({
         tone="default"
         onCancel={() => { setIsResolving(false); setResolveNote('') }}
         onConfirm={() => {
-          resolveMaintenanceRequest(row.id, resolveNote)
+          resolveMaintenanceRequest(row.id!, resolveNote)
             .then((data) => {
               onUpdated(data)
               toast.success(`${row.primary} marked resolved.`)
