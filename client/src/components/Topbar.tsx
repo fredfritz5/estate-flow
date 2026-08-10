@@ -108,7 +108,7 @@ export function Topbar({
           {openMenu === 'notifications' ? (
             <div className="topbar-popover notification-popover">
               <strong>Notifications</strong>
-              <button onClick={() => { toast.info('Opening lease renewals.'); goTo('/leases') }} type="button">3 leases expire within 45 days</button>
+              <button onClick={() => { toast.info('Opening lease renewals.'); goTo('/tenants') }} type="button">3 leases expire within 45 days</button>
               <button onClick={() => { toast.info('Opening payment reconciliation.'); goTo('/payments') }} type="button">14 payments need reconciliation</button>
               <button onClick={() => { toast.warning('Opening maintenance SLA risks.'); goTo('/maintenance') }} type="button">4 work orders risk missing SLA</button>
             </div>

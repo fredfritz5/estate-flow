@@ -177,7 +177,7 @@ function unitToRow(unit: UnitRecord): DataTableRow {
     status: unit.availabilityStatus,
     meta: unit.listingType === 'ForSale' ? money(unit.salePrice) : `${money(unit.rentAmount)}/mo`,
     formValues: {
-      propertyId: unit.property,
+      propertyId: `${unit.propertyId} - ${unit.property}`,
       listingType: unit.listingType || 'ForRent',
       unitType: unit.unitType,
       unitCategory: unit.unitCategory || 'Residential',
@@ -238,8 +238,8 @@ function leaseToRow(lease: LeaseRecord): DataTableRow {
     status: lease.status,
     meta: `${money(lease.rentAmount)}/mo`,
     formValues: {
-      tenantId: lease.tenant,
-      unitId: `${lease.property} - ${lease.unit}`,
+      tenantId: `${lease.tenantId} - ${lease.tenant}`,
+      unitId: `${lease.unitId} - ${lease.unit}`,
       startDate: dateOnly(lease.startDate),
       endDate: dateOnly(lease.endDate),
       rentAmount: String(lease.rentAmount),
@@ -280,7 +280,7 @@ function paymentToRow(payment: PaymentRecord): DataTableRow {
     meta: money(payment.amount),
     date: dateOnly(payment.paidAt),
     formValues: {
-      invoiceId: payment.invoiceNumber || String(payment.invoiceId || ''),
+      invoiceId: payment.invoiceId ? `${payment.invoiceId} - ${payment.invoiceNumber || ''}` : '',
       saleId: String(payment.saleId || ''),
       amount: String(payment.amount),
       channel: payment.channel,
