@@ -21,8 +21,8 @@ const app = createApp()
 
 try {
   await checkDatabase()
-  app.listen(env.port, () => {
-    console.log(`RazzoProperty API listening on http://localhost:${env.port}`)
+  app.listen(env.port, '0.0.0.0', () => {
+    console.log(`RazzoProperty API listening on port: ${env.port}`)
   })
 
   // Fires on one global daily schedule; each organization's own rent_collection.recipients

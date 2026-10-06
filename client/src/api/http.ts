@@ -12,7 +12,7 @@ export const apiClient = axios.create({
 
 export function apiAssetUrl(path: string) {
   if (!path || path.startsWith('blob:') || /^https?:\/\//i.test(path)) return path
-  const apiUrl = new URL(apiClient.defaults.baseURL || window.location.origin)
+  const apiUrl = new URL(apiClient.defaults.baseURL || '/', window.location.origin)
   return `${apiUrl.origin}${path.startsWith('/') ? path : `/${path}`}`
 }
 
