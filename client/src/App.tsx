@@ -3,9 +3,12 @@ import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { Toaster, toast } from 'sonner'
 import './App.css'
 import {
+  ForgotPasswordPage,
+  InviteAcceptPage,
   LoginPage,
   PlatformLoginPage,
   ProtectedRoute,
+  ResetPasswordPage,
   SignupPage,
   WelcomePage,
   filterByPermission,
@@ -43,7 +46,22 @@ function App() {
 }
 
 function RazzoPropertyApp() {
-  const { clearError, error, isLoading, login, logout, platformLogin, signup, user } = useAuthSession()
+  const {
+    acceptInvite,
+    cancelWorkspaceSelection,
+    clearError,
+    error,
+    forgotPassword,
+    isLoading,
+    login,
+    logout,
+    pendingSelection,
+    platformLogin,
+    resetPassword,
+    selectWorkspace,
+    signup,
+    user,
+  } = useAuthSession()
   const [properties, setProperties] = useState<PropertyRecord[]>([])
   const [selectedPropertyId, setSelectedPropertyId] = useState('')
   const [isSidebarOpen, setIsSidebarOpen] = useState(false)
@@ -106,11 +124,37 @@ function RazzoPropertyApp() {
         <Route path="/welcome" element={<WelcomePage />} />
         <Route
           path="/login"
-          element={<LoginPage error={error} isLoading={isLoading} onClearError={clearError} onLogin={login} />}
+          element={
+            <LoginPage
+              error={error}
+              isLoading={isLoading}
+              onCancelWorkspaceSelection={cancelWorkspaceSelection}
+              onClearError={clearError}
+              onLogin={login}
+              onSelectWorkspace={selectWorkspace}
+              pendingSelection={pendingSelection}
+            />
+          }
         />
         <Route
           path="/signup"
           element={<SignupPage error={error} isLoading={isLoading} onClearError={clearError} onSignup={signup} />}
+        />
+        <Route
+          path="/invite/:token"
+          element={
+            <InviteAcceptPage error={error} isLoading={isLoading} onAcceptInvite={acceptInvite} onClearError={clearError} />
+          }
+        />
+        <Route
+          path="/forgot-password"
+          element={<ForgotPasswordPage isLoading={isLoading} onForgotPassword={forgotPassword} />}
+        />
+        <Route
+          path="/reset-password/:token"
+          element={
+            <ResetPasswordPage error={error} isLoading={isLoading} onClearError={clearError} onResetPassword={resetPassword} />
+          }
         />
         <Route
           path="/platform-login"

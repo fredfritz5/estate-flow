@@ -4771,3 +4771,81 @@ button:not(:disabled):active,
     grid-template-columns: 1fr;
   }
 }
+
+/* ---------- Onboarding checklist ---------- */
+
+.onboarding-checklist {
+  border: 1px solid rgba(15, 23, 42, 0.06);
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.92);
+  backdrop-filter: blur(12px);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 8px 24px -12px rgba(15, 23, 42, 0.12);
+  padding: 22px 24px;
+}
+
+.onboarding-checklist-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 16px;
+}
+
+.onboarding-checklist-header h2 {
+  margin: 0 0 4px;
+  font-size: 18px;
+}
+
+.onboarding-checklist-header p {
+  margin: 0;
+  color: #71808d;
+  font-size: 14px;
+}
+
+.onboarding-checklist-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+}
+
+.onboarding-checklist-list li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 4px;
+  border-top: 1px solid rgba(15, 23, 42, 0.05);
+  font-size: 14px;
+  color: #17202a;
+}
+
+.onboarding-checklist-list li:first-child {
+  border-top: none;
+}
+
+.onboarding-checklist-list li.is-done {
+  color: #9aa5ae;
+  text-decoration: line-through;
+}
+
+.onboarding-checklist-mark {
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  border: 1.5px solid rgba(15, 23, 42, 0.15);
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  color: #0f766e;
+}
+
+.onboarding-checklist-list li.is-done .onboarding-checklist-mark {
+  background: #0f766e;
+  border-color: #0f766e;
+  color: #ffffff;
+}
+
+.onboarding-checklist-list li span:nth-child(2) {
+  flex: 1;
+}

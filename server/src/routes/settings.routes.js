@@ -2,7 +2,7 @@ import { Router } from 'express'
 import { requireAuth, requirePermission, resolveOrgScope } from '../middleware/auth.js'
 import { permissions } from '../security/permissions.js'
 import {
-  createUser,
+  inviteUser,
   getSettingsOverview,
   listIntegrations,
   listAuditLogs,
@@ -77,13 +77,15 @@ settingsRouter.get('/users', async (req, res) => {
   res.json({ data: users, total: users.length })
 })
 
-settingsRouter.post('/users', async (req, res) => {
+// Replaces the old "admin types a temporary password" flow - organization and inviter
+// identity both come from the authenticated admin's own session, never from the request body.
+settingsRouter.post('/users/invite', async (req, res) => {
   if (!req.body.fullName || !req.body.email) {
     return res.status(400).json({ message: 'Full name and email are required.' })
   }
-  if (!req.body.temporaryPassword || String(req.body.temporaryPassword).length < 8) {
-    return res.status(400).json({ message: 'A temporary password of at least 8 characters is required.' })
-  }
-  const user = await createUser(resolveOrgScope(req), req.body)
+  const user = await inviteUser(resolveOrgScope(req), req.body, {
+    name: req.user.name,
+    organizationName: req.user.organizationName,
+  })
   res.status(201).json(user)
 })

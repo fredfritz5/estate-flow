@@ -300,14 +300,17 @@ export function SettingsPage() {
     const email = typeof values.email === 'string' ? values.email.trim() : ''
     const phone = typeof values.phone === 'string' ? values.phone.trim() : ''
     const roleName = typeof values.roleId === 'string' ? optionLabel(values.roleId) : 'Tenant'
-    const temporaryPassword = typeof values.temporaryPassword === 'string' ? values.temporaryPassword.trim() : undefined
 
-    settingsApi.createUser({ fullName, email, phone, roleName, temporaryPassword })
+    settingsApi.inviteUser({ fullName, email, phone, roleName })
       .then(({ data }) => {
         setOverview((current) => current ? { ...current, users: [data, ...current.users] } : current)
-        toast.success(`${fullName} can now sign in with ${email} and the password you set. Share it with them directly.`)
+        toast.success(
+          data.emailSent
+            ? `Invitation sent to ${email}.`
+            : `Invite created for ${email}, but no email could be sent (check Settings > Integrations > Email). Share this link with them directly: ${data.inviteUrl}`,
+        )
       })
-      .catch(() => toast.error('User setup failed. Check whether the email already exists.'))
+      .catch((error) => toast.error(apiErrorMessage(error, 'Invitation could not be sent. Check whether the email already exists.')))
   }
 
   return (
@@ -320,7 +323,7 @@ export function SettingsPage() {
         action={
           <button className="primary-button page-header-action" onClick={() => setIsUserFormOpen(true)} type="button">
             <Plus size={18} />
-            Add user
+            Invite member
           </button>
         }
       />

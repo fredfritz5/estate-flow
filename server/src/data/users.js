@@ -1,5 +1,5 @@
 import { getPermissionsForRole } from '../security/permissions.js'
-export { findUserByEmail, findUserById } from '../repositories/user.repository.js'
+export { findUserByEmail, findUserById, findUsersByEmail, setUserPassword } from '../repositories/user.repository.js'
 
 export function toSafeUser(user) {
   return {

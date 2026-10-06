@@ -1,15 +1,16 @@
 # RazzoProperty – Development System Documentation (Version 1.0)
 
-RazzoProperty is a multi-tenant property and rental management platform for landlords, property managers, and their staff. It unifies property, unit, tenant, and lease records; recurring rent billing; automated tenant reminders; maintenance and vendor coordination; and financial reporting behind one web application. The backend is a Node.js/Express 5 REST API backed by MySQL; the frontend is a React 19 + TypeScript single-page application built with Vite. This document is intended as a development blueprint and onboarding reference for engineers joining the project.
+RazzoProperty is a multi-tenant property and rental management platform for landlords, property managers, and their staff. It unifies property, unit, tenant, and lease records; recurring rent billing; automated tenant reminders; maintenance and vendor coordination; and financial reporting behind one web application. The backend is a Node.js/Express 5 REST API backed by MySQL; the frontend is a React 19 + TypeScript single-page application built with Vite. This document is intended as a development blueprint and onboarding reference for engineers joining the project. For day-to-day usage instructions aimed at property owners, managers, and staff rather than engineers, see the companion [User Guide](Razzo_RealEstate_User_Guide_v1.md).
 
 ## Repository Status
 
-As of commit `f98d13c` on `main` (Razzo-Africa-Ltd/razzo-realestate, pushed 2026-08-05):
+As of commit `6b95db2` on `main` (Razzo-Africa-Ltd/razzo-realestate; `06db5bb` is the latest commit currently pushed to the remote, with `f5d6791` and `6b95db2` staged locally and not yet pushed):
 
-- 33 applied database migrations (`server/migrations/001…033`), each additive and reviewed for backward compatibility
-- 14 backend route files, 15 repository files covering the domain logic (see the module map in section 11)
+- 34 applied database migrations (`server/migrations/001…034`), each additive and reviewed for backward compatibility
+- 13 backend route files, 16 repository files covering the domain logic (see the module map in section 11)
 - 15 frontend page modules under `client/src/modules`
-- **Working end-to-end today:** property/unit/tenant/lease management, recurring rent and utility invoice generation, the SMS+Email rent reminder engine with owner-editable triggers (Rent Collection Automation), maintenance and vendor tracking, accounting/reporting, settings and integrations, role-based access control
+- **Working end-to-end today:** property/unit/tenant/lease management, recurring rent and utility invoice generation, metered water billing, lump-sum payment allocation across a tenant's outstanding charges, the SMS+Email rent reminder engine with owner-editable triggers (Rent Collection Automation), maintenance and vendor tracking, accounting/reporting, settings and integrations, role-based access control
+- **Wired but not yet verified against a real provider:** AdvantaSMS is the active SMS integration in code, but no organization has entered real AdvantaSMS credentials yet (their onboarding is sales-led, not self-service) - the last real send test used Africa's Talking's sandbox instead
 - **Not yet built:** an online payment gateway integration (PesaPal is the intended provider - see section 12), automatic paybill payment reconciliation, a WhatsApp reminder channel, an owner-scoped dashboard (owners currently see the same operational view as staff)
 
 ## Technology Stack
@@ -107,8 +108,10 @@ Recurring rent and utility invoices generate automatically, anchored to each lea
 - generateDueInvoices() computes each Active/Renewed lease’s current billing period anchored to the lease’s own start date (day-of-month for Monthly billing, and equivalent anchoring for Quarterly/Annual), so a tenant leased on the 15th is billed the 15th of every period
 - Invoices are created via INSERT IGNORE against a (lease_id, charge_type, period_start) unique key, so the generator can run daily and stays fully idempotent
 - Owner-configured per-property utility prices generate their own invoices (Water, Garbage, Security, Other) alongside Rent, on the same schedule
+- Metered water billing is a distinct alternative to the flat per-property utility price: staff record a unit's current meter reading (`meterReading.repository.js`), and the system bills the consumption (current minus previous reading) at an owner-configured rate per unit, generating its own Water invoice per period rather than a fixed flat charge
 - Late fees bill as their own LateFee invoice, flat amount or percentage of rent, once an unpaid Rent invoice passes an owner-configured grace period past due
 - Invoice generation timing is configurable so an invoice can be created a set number of days ahead of its due date, giving tenants advance notice
+- A tenant's single lump-sum payment can be allocated across everything they owe in one action (`allocatePayment()`, `POST /rentals/payments/allocate`) rather than requiring staff to pay each outstanding invoice separately - it applies oldest-due-date first, Rent before other charge types on a same-day tie, and rejects any amount greater than the tenant's total outstanding balance rather than silently creating a credit
 
 **Development Notes:** All date math for billing periods uses local date parts rather than UTC conversion. The server runs in East Africa Time (UTC+3); converting a local-midnight date via toISOString() before extracting the calendar date rolls every date back by one day, which was found and fixed during development.
 
@@ -219,9 +222,9 @@ How a sidebar item connects front to back, for the modules with a dedicated page
 | Nav item | Frontend page | Backend route file | Repository |
 |---|---|---|---|
 | Dashboard | `modules/dashboard/DashboardPage.tsx` | `routes/dashboard.routes.js` | `repositories/dashboard.repository.js` |
-| Properties / Units | `modules/properties/PropertiesPage.tsx`, `UnitsPage.tsx`, `UnitDetailPage.tsx` | `routes/properties.routes.js`, `routes/rental.routes.js` | `repositories/property.repository.js`, `repositories/rental.repository.js` |
+| Properties / Units | `modules/properties/PropertiesPage.tsx`, `UnitsPage.tsx`, `UnitDetailPage.tsx` | `routes/properties.routes.js`, `routes/rental.routes.js` | `repositories/property.repository.js`, `repositories/rental.repository.js`, `repositories/meterReading.repository.js` |
 | Tenants | `modules/tenants/TenantsPage.tsx` | `routes/rental.routes.js` | `repositories/rental.repository.js` |
-| Payments | `modules/payments/PaymentsPage.tsx`, `BillingLedgerPanel.tsx` | `routes/rental.routes.js`, `routes/workflow.routes.js` | `repositories/rental.repository.js`, `repositories/billing.repository.js` |
+| Payments | `modules/payments/PaymentsPage.tsx`, `BillingLedgerPanel.tsx`, `CollectionsStatusPanel.tsx`, `AllocatePaymentModal.tsx` | `routes/rental.routes.js`, `routes/workflow.routes.js` | `repositories/rental.repository.js`, `repositories/billing.repository.js` |
 | Maintenance | `modules/maintenance/MaintenancePage.tsx`, `MaintenanceRequestDetail.tsx` | `routes/workflow.routes.js` | `repositories/workflow.repository.js` |
 | Vendors | `modules/vendors/VendorsPage.tsx` | `routes/workflow.routes.js` | `repositories/workflow.repository.js` |
 | Accounting | `modules/accounting/AccountingPage.tsx` | `routes/workflow.routes.js` | `repositories/workflow.repository.js` |
@@ -238,7 +241,14 @@ How a sidebar item connects front to back, for the modules with a dedicated page
 
 **Development Notes:** Server date/time handling assumes East Africa Time (UTC+3) throughout; any new date logic should use local date components, not UTC conversion, to avoid the off-by-one-day bug already found and fixed once in this codebase.
 
-## 12. Future Features
+## 12. Recurring Bug Patterns Worth Knowing
+
+Two defect classes were found and fixed in this cycle that are worth naming explicitly, since both are easy to reintroduce by copy-pasting an existing pattern rather than because the underlying logic is hard.
+
+- **A display label silently substituted for a real ID.** Several `*ToRow()` mapping functions in `client/src/api/rentals.ts` (units' property field, leases' tenant/unit fields, a payment's linked invoice) pre-filled an edit form's ID-bearing field with a human-readable *name* instead of the record's real ID, formatted as the same `"id - label"` string every `SearchableSelect` expects. On submit, `idValue()`/`optionId()` could not resolve a real ID from a bare name, so the request silently sent a wrong or non-existent ID - manifesting as a same-looking `ER_NO_REFERENCED_ROW`/400 "referenced record does not exist" error that had nothing to do with whatever field the user thought they were changing. Any new `*ToRow()` function that feeds a `SearchableSelect`-backed field must format its `formValues` entry as `` `${realId} - ${displayLabel}` ``, never the label alone.
+- **A UI action pointing at a route that no longer exists.** The Topbar's notification dropdown linked to `/leases`, a route that was removed when leases were folded into the Tenants page earlier in the project. React Router's catch-all (`<Route path="*" element={<Navigate to="/" replace />} />`) silently redirected to the dashboard with no error, which reads exactly like "notifications are broken" rather than "a link is stale." When a page or route is removed or renamed, every hardcoded `navigate()`/link to its old path elsewhere in the app needs to be found and updated in the same change - a stale link to a real backend permission failure and a stale link to a deleted route both currently degrade to the same silent bounce-to-dashboard behavior, so this class of bug is easy to miss without deliberately testing every navigation entry point after a route change.
+
+## 13. Future Features
 
 Planned extensions build on infrastructure already in place rather than introducing parallel systems.
 

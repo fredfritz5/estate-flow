@@ -26,7 +26,7 @@ propertiesRouter.get('/:id', requirePermission(permissions.PROPERTY_READ), async
   return res.json(property)
 })
 
-propertiesRouter.post('/', requirePermission(permissions.PROPERTY_CREATE), validateBody({ required: ['category', 'status'], nonNegative: ['sizeSqm'] }), async (req, res) => {
+propertiesRouter.post('/', requirePermission(permissions.PROPERTY_CREATE), validateBody({ required: ['title', 'category', 'location', 'owner', 'price', 'status'], nonNegative: ['sizeSqm'] }), async (req, res) => {
   const property = await createProperty(resolveOrgScope(req), {
     ...req.body,
     id: req.body.id || `property-${crypto.randomUUID()}`,
@@ -34,7 +34,7 @@ propertiesRouter.post('/', requirePermission(permissions.PROPERTY_CREATE), valid
   res.status(201).json(property)
 })
 
-propertiesRouter.put('/:id', requirePermission(permissions.PROPERTY_UPDATE), validateBody({ required: ['category', 'status'], nonNegative: ['sizeSqm'] }), async (req, res) => {
+propertiesRouter.put('/:id', requirePermission(permissions.PROPERTY_UPDATE), validateBody({ required: ['title', 'category', 'location', 'owner', 'price', 'status'], nonNegative: ['sizeSqm'] }), async (req, res) => {
   const property = await updateProperty(resolveOrgScope(req), req.params.id, req.body)
   if (!property) return res.status(404).json({ message: 'Property not found.' })
   return res.json(property)

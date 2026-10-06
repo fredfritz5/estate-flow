@@ -120,7 +120,7 @@ export async function createProperty(organizationId, property) {
       (id, organization_id, title, category, location, owner_name, owner_id, price_label, status, bedrooms, bathrooms,
        unit_count, document_count, image_url, notes, internet_ready, sewer_type, utility_charge_types)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    [property.id, organizationId, property.title, property.category, property.location, property.owner, ownerId, property.price,
+    [property.id, organizationId, property.title || null, property.category, property.location || null, property.owner || null, ownerId, property.price || null,
       property.status, property.beds || 0, property.baths || 0, property.units || 0,
       property.documents || 0, property.image || null, property.notes || null,
       property.internetReady ? 1 : 0, property.sewerType || null,
@@ -135,7 +135,7 @@ export async function updateProperty(organizationId, id, property) {
   const ownerId = await resolveOwnerId(property.owner, organizationId)
   const where = organizationId != null ? 'AND organization_id = ?' : ''
   const params = [
-    property.title, property.category, property.location, property.owner, ownerId, property.price, property.status,
+    property.title || null, property.category, property.location || null, property.owner || null, ownerId, property.price || null, property.status,
     property.beds || 0, property.baths || 0, property.units || 0, property.documents || 0,
     property.image || null, property.notes || null, property.internetReady ? 1 : 0, property.sewerType || null,
     JSON.stringify(property.utilityChargeTypes || ['Water', 'Garbage', 'Security', 'Other']), id,

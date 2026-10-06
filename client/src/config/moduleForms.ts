@@ -229,16 +229,14 @@ export const moduleFormConfigs = {
     ],
   },
   settings: {
-    title: 'User account',
-    description: 'Create a user and assign their role and account state.',
-    submitLabel: 'Save user',
+    title: 'Invite team member',
+    description: 'They\'ll get an email with a link to set their own password and join your workspace.',
+    submitLabel: 'Send invitation',
     fields: [
       { name: 'fullName', label: 'Full name', type: 'text', required: true },
       { name: 'email', label: 'Email', type: 'email', required: true },
       { name: 'phone', label: 'Phone', type: 'tel' },
-      { name: 'temporaryPassword', label: 'Temporary password', type: 'password', required: true },
       { name: 'roleId', label: 'Role', type: 'searchable-select', required: true, options: ['Super Administrator', 'Property Manager', 'Accountant', 'Sales Agent', 'Tenant', 'Property Owner', 'Maintenance Officer'] },
-      { name: 'isActive', label: 'Account status', type: 'select', required: true, options: ['Active', 'Inactive'] },
     ],
   },
 } satisfies Record<string, FormConfig>

@@ -46,3 +46,22 @@ export async function findUserById(id) {
   const [rows] = await db.execute(`${userSelect} WHERE u.id = ? LIMIT 1`, [id])
   return mapUser(rows[0])
 }
+
+// Email-first login's starting point: every Active, non-platform account with this email,
+// across every organization - deliberately not scoped to one org, since the whole point is
+// figuring out which org(s) this email even belongs to. Callers must verify the password
+// against each candidate themselves before trusting or revealing anything about them.
+export async function findUsersByEmail(email) {
+  const [rows] = await db.execute(
+    `${userSelect} WHERE u.email = ? AND u.status = 'Active' AND u.is_platform_admin = 0`,
+    [email.toLowerCase()],
+  )
+  return rows.map(mapUser)
+}
+
+// Invite acceptance and password reset both end with "set a real password hash and make sure
+// the account is usable" - the only difference is an invited user also needs status flipped
+// to Active, which this does unconditionally (a no-op for an already-Active password reset).
+export async function setUserPassword(userId, passwordHash) {
+  await db.execute(`UPDATE users SET password_hash = ?, status = 'Active' WHERE id = ?`, [passwordHash, userId])
+}

@@ -5,6 +5,7 @@ import { db } from '../src/config/database.js'
 import { runMigrations } from '../src/database/migrate.js'
 import { seedDatabase } from '../src/database/seed.js'
 import { seedTestFixtures } from './fixtures.js'
+import { createAuthToken } from '../src/repositories/authToken.repository.js'
 
 let databaseAvailable = false
 try {
@@ -29,11 +30,11 @@ after(async () => {
   await db.end()
 })
 
-async function login(email = 'admin@razzoproperty.test', organizationSlug = 'razzo-africa') {
+async function login(email = 'admin@razzoproperty.test', password = 'Password123!') {
   const response = await fetch(`${baseUrl}/auth/login`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ organizationSlug, email, password: 'Password123!' }),
+    body: JSON.stringify({ email, password }),
   })
   assert.equal(response.status, 200)
   const body = await response.json()
@@ -41,6 +42,23 @@ async function login(email = 'admin@razzoproperty.test', organizationSlug = 'raz
     authorization: `Bearer ${body.accessToken}`,
     cookie: response.headers.get('set-cookie').split(';')[0],
   }
+}
+
+async function signup(overrides = {}) {
+  const stamp = Date.now() + Math.floor(Math.random() * 1000)
+  const payload = {
+    organizationName: `Test Org ${stamp}`,
+    fullName: 'Test Owner',
+    email: `owner-${stamp}@test.local`,
+    password: 'Password123!',
+    ...overrides,
+  }
+  const response = await fetch(`${baseUrl}/auth/signup`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(payload),
+  })
+  return { response, body: await response.json(), payload }
 }
 
 async function platformLogin(email = 'platform@razzoproperty.test') {
@@ -918,40 +936,34 @@ test('creates and converts a unit reservation', { skip: !databaseAvailable }, as
 
 test('isolates data between organizations and blocks cross-org login', { skip: !databaseAvailable }, async () => {
   const stamp = Date.now()
-  const orgSlug = `acme-rentals-${stamp}`
   const adminEmail = `owner-${stamp}@acme-rentals.test`
 
-  const signupResponse = await fetch(`${baseUrl}/auth/signup`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({
-      organizationName: `Acme Rentals ${stamp}`,
-      organizationSlug: orgSlug,
-      fullName: 'Acme Owner',
-      email: adminEmail,
-      password: 'Password123!',
-    }),
+  const { response: signupResponse, body: signupBody } = await signup({
+    organizationName: `Acme Rentals ${stamp}`,
+    fullName: 'Acme Owner',
+    email: adminEmail,
   })
   assert.equal(signupResponse.status, 201)
-  const signupBody = await signupResponse.json()
-  assert.equal(signupBody.organizationSlug, orgSlug)
   const acmeHeaders = { authorization: `Bearer ${signupBody.accessToken}` }
 
-  // Cross-org login must fail: right email, wrong organization slug.
-  const wrongOrgLogin = await fetch(`${baseUrl}/auth/login`, {
+  // Email-first login with the right email/password must succeed and land in Acme, not Razzo.
+  const rightLogin = await fetch(`${baseUrl}/auth/login`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ organizationSlug: 'razzo-africa', email: adminEmail, password: 'Password123!' }),
+    body: JSON.stringify({ email: adminEmail, password: 'Password123!' }),
   })
-  assert.equal(wrongOrgLogin.status, 401)
+  assert.equal(rightLogin.status, 200)
+  const rightLoginBody = await rightLogin.json()
+  assert.equal(rightLoginBody.user.organizationId, signupBody.organizationId)
 
-  // Right slug, right email must succeed.
-  const rightOrgLogin = await fetch(`${baseUrl}/auth/login`, {
+  // Wrong password for this email must fail generically, not reveal which org it belongs to.
+  const wrongPasswordLogin = await fetch(`${baseUrl}/auth/login`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ organizationSlug: orgSlug, email: adminEmail, password: 'Password123!' }),
+    body: JSON.stringify({ email: adminEmail, password: 'WrongPassword123!' }),
   })
-  assert.equal(rightOrgLogin.status, 200)
+  assert.equal(wrongPasswordLogin.status, 401)
+  assert.equal((await wrongPasswordLogin.json()).message, 'Invalid email or password.')
 
   const acmePropertyId = `property-acme-${stamp}`
   const createAcmeProperty = await fetch(`${baseUrl}/properties`, {
@@ -995,4 +1007,421 @@ test('isolates data between organizations and blocks cross-org login', { skip: !
   assert.ok(platformProperties.data.some((property) => property.id === 'prop-riverside-heights'))
 
   assert.equal((await fetch(`${baseUrl}/properties/${acmePropertyId}`, { method: 'DELETE', headers: acmeHeaders })).status, 204)
+})
+
+test('registers a new owner with correct org/role/session and no client-provided slug', { skip: !databaseAvailable }, async () => {
+  const { response, body } = await signup()
+  assert.equal(response.status, 201)
+  assert.ok(body.organizationId)
+  assert.ok(body.organizationSlug)
+  assert.equal(body.user.role, 'Super Administrator')
+  assert.equal(body.user.organizationId, body.organizationId)
+  assert.ok(body.accessToken)
+
+  const meResponse = await fetch(`${baseUrl}/auth/me`, {
+    headers: { authorization: `Bearer ${body.accessToken}` },
+  })
+  assert.equal(meResponse.status, 200)
+  assert.equal((await meResponse.json()).user.organizationId, body.organizationId)
+})
+
+test('logs in directly when the email belongs to exactly one account', { skip: !databaseAvailable }, async () => {
+  const response = await fetch(`${baseUrl}/auth/login`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ email: 'admin@razzoproperty.test', password: 'Password123!' }),
+  })
+  assert.equal(response.status, 200)
+  const body = await response.json()
+  assert.ok(body.accessToken)
+  assert.equal(body.user.email, 'admin@razzoproperty.test')
+  assert.equal(body.user.organizationName, 'Razzo Africa Limited')
+})
+
+test('rejects unknown email and wrong password with the identical generic message, and rejects malformed requests', { skip: !databaseAvailable }, async () => {
+  const unknown = await fetch(`${baseUrl}/auth/login`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ email: 'nobody-at-all@nowhere.test', password: 'Whatever123!' }),
+  })
+  const wrongPassword = await fetch(`${baseUrl}/auth/login`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ email: 'admin@razzoproperty.test', password: 'Whatever123!' }),
+  })
+  assert.equal(unknown.status, 401)
+  assert.equal(wrongPassword.status, 401)
+  assert.equal((await unknown.json()).message, (await wrongPassword.json()).message)
+
+  const malformed = await fetch(`${baseUrl}/auth/login`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ email: 'not-an-email', password: '' }),
+  })
+  assert.equal(malformed.status, 400)
+})
+
+test('duplicate email with the same password requires workspace selection, revealing orgs only post-verification', { skip: !databaseAvailable }, async () => {
+  const stamp = Date.now()
+  const sharedEmail = `shared-${stamp}@dup-same.test`
+  const sharedPassword = 'SharedPass123!'
+
+  const orgA = await signup({ organizationName: `Dup Same A ${stamp}`, email: sharedEmail, password: sharedPassword })
+  const orgB = await signup({ organizationName: `Dup Same B ${stamp}`, email: sharedEmail, password: sharedPassword })
+  assert.equal(orgA.response.status, 201)
+  assert.equal(orgB.response.status, 201)
+
+  const loginResponse = await fetch(`${baseUrl}/auth/login`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ email: sharedEmail, password: sharedPassword }),
+  })
+  assert.equal(loginResponse.status, 200)
+  const loginBody = await loginResponse.json()
+  assert.equal(loginBody.requiresWorkspaceSelection, true)
+  assert.equal(loginBody.workspaces.length, 2)
+  const orgIds = loginBody.workspaces.map((workspace) => workspace.organizationId).sort()
+  assert.deepEqual(orgIds, [orgA.body.organizationId, orgB.body.organizationId].sort())
+
+  const selectA = await fetch(`${baseUrl}/auth/select-workspace`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ selectionToken: loginBody.selectionToken, organizationId: orgA.body.organizationId }),
+  })
+  assert.equal(selectA.status, 200)
+  assert.equal((await selectA.json()).user.organizationId, orgA.body.organizationId)
+
+  const selectB = await fetch(`${baseUrl}/auth/select-workspace`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ selectionToken: loginBody.selectionToken, organizationId: orgB.body.organizationId }),
+  })
+  assert.equal(selectB.status, 200)
+  assert.equal((await selectB.json()).user.organizationId, orgB.body.organizationId)
+})
+
+test('duplicate email with different passwords per org resolves directly with no picker', { skip: !databaseAvailable }, async () => {
+  const stamp = Date.now()
+  const sharedEmail = `shared-${stamp}@dup-diff.test`
+
+  const orgA = await signup({ organizationName: `Dup Diff A ${stamp}`, email: sharedEmail, password: 'PasswordA123!' })
+  const orgB = await signup({ organizationName: `Dup Diff B ${stamp}`, email: sharedEmail, password: 'PasswordB123!' })
+  assert.equal(orgA.response.status, 201)
+  assert.equal(orgB.response.status, 201)
+
+  const loginA = await fetch(`${baseUrl}/auth/login`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ email: sharedEmail, password: 'PasswordA123!' }),
+  })
+  assert.equal(loginA.status, 200)
+  const loginABody = await loginA.json()
+  assert.equal(loginABody.requiresWorkspaceSelection, undefined)
+  assert.equal(loginABody.user.organizationId, orgA.body.organizationId)
+
+  const loginB = await fetch(`${baseUrl}/auth/login`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ email: sharedEmail, password: 'PasswordB123!' }),
+  })
+  assert.equal(loginB.status, 200)
+  const loginBBody = await loginB.json()
+  assert.equal(loginBBody.requiresWorkspaceSelection, undefined)
+  assert.equal(loginBBody.user.organizationId, orgB.body.organizationId)
+})
+
+test('workspace-selection tokens cannot be tampered, forged, expired, or reused as a normal session token', { skip: !databaseAvailable }, async () => {
+  const stamp = Date.now()
+  const sharedEmail = `shared-${stamp}@dup-security.test`
+  const sharedPassword = 'SharedPass123!'
+  const orgA = await signup({ organizationName: `Dup Security A ${stamp}`, email: sharedEmail, password: sharedPassword })
+  const orgC = await signup({ organizationName: `Dup Security C ${stamp}`, email: sharedEmail, password: sharedPassword })
+
+  const loginResponse = await fetch(`${baseUrl}/auth/login`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ email: sharedEmail, password: sharedPassword }),
+  })
+  const { selectionToken } = await loginResponse.json()
+
+  // A third, unrelated organization's id is not in this token's candidate list.
+  const outsideOrg = await signup({ organizationName: `Dup Security Outside ${stamp}` })
+  const tampered = await fetch(`${baseUrl}/auth/select-workspace`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ selectionToken, organizationId: outsideOrg.body.organizationId }),
+  })
+  assert.equal(tampered.status, 401)
+
+  const garbageToken = await fetch(`${baseUrl}/auth/select-workspace`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ selectionToken: 'not-a-real-token', organizationId: orgA.body.organizationId }),
+  })
+  assert.equal(garbageToken.status, 401)
+
+  const malformedOrgId = await fetch(`${baseUrl}/auth/select-workspace`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ selectionToken, organizationId: 'not-a-number' }),
+  })
+  assert.equal(malformedOrgId.status, 401)
+
+  // The selection token must not be accepted by requireAuth as a normal Bearer access token.
+  const asAccessToken = await fetch(`${baseUrl}/properties`, {
+    headers: { authorization: `Bearer ${selectionToken}` },
+  })
+  assert.equal(asAccessToken.status, 401)
+
+  // A correctly-scoped selection still must succeed (sanity check the token itself is otherwise valid).
+  const valid = await fetch(`${baseUrl}/auth/select-workspace`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ selectionToken, organizationId: orgC.body.organizationId }),
+  })
+  assert.equal(valid.status, 200)
+})
+
+test('invitation lifecycle: creates, accepts, enters correct org/role, consumes single-use, rejects reuse', { skip: !databaseAvailable }, async () => {
+  const adminSession = await login()
+  const headers = { authorization: adminSession.authorization, 'content-type': 'application/json' }
+  const stamp = Date.now()
+  const inviteeEmail = `invitee-${stamp}@razzoproperty.test`
+
+  const inviteResponse = await fetch(`${baseUrl}/settings/users/invite`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ fullName: 'Invited Person', email: inviteeEmail, roleName: 'Property Manager' }),
+  })
+  assert.equal(inviteResponse.status, 201)
+  const invited = await inviteResponse.json()
+  assert.ok(invited.inviteUrl)
+  // Organization is never taken from the request body - it always resolves to the inviter's own org.
+  const rawToken = invited.inviteUrl.split('/invite/')[1]
+
+  const getInvite = await fetch(`${baseUrl}/auth/invites/${rawToken}`)
+  assert.equal(getInvite.status, 200)
+  const inviteDetails = await getInvite.json()
+  assert.equal(inviteDetails.email, inviteeEmail)
+  assert.equal(inviteDetails.organizationName, 'Razzo Africa Limited')
+  assert.equal(inviteDetails.role, 'Property Manager')
+
+  const acceptResponse = await fetch(`${baseUrl}/auth/invites/${rawToken}/accept`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ password: 'InviteeNewPass123!' }),
+  })
+  assert.equal(acceptResponse.status, 201)
+  const accepted = await acceptResponse.json()
+  assert.equal(accepted.user.email, inviteeEmail)
+  assert.equal(accepted.user.organizationName, 'Razzo Africa Limited')
+  assert.equal(accepted.user.role, 'Property Manager')
+
+  // Reusing the same invitation token must now be rejected.
+  const reuse = await fetch(`${baseUrl}/auth/invites/${rawToken}/accept`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ password: 'AnotherPass123!' }),
+  })
+  assert.equal(reuse.status, 404)
+
+  // The invitee can now log in directly with their own new password.
+  const loginResponse = await fetch(`${baseUrl}/auth/login`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ email: inviteeEmail, password: 'InviteeNewPass123!' }),
+  })
+  assert.equal(loginResponse.status, 200)
+})
+
+test('invitation organization cannot be overridden through request payload manipulation', { skip: !databaseAvailable }, async () => {
+  const adminSession = await login()
+  const headers = { authorization: adminSession.authorization, 'content-type': 'application/json' }
+  const stamp = Date.now()
+  const inviteeEmail = `payload-override-${stamp}@razzoproperty.test`
+
+  const inviteResponse = await fetch(`${baseUrl}/settings/users/invite`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ fullName: 'Payload Override', email: inviteeEmail, organizationId: 999999 }),
+  })
+  assert.equal(inviteResponse.status, 201)
+  const invited = await inviteResponse.json()
+  const rawToken = invited.inviteUrl.split('/invite/')[1]
+  // Must land in the admin's real org (Razzo Africa), not the attacker-supplied organizationId.
+  const inviteDetails = await (await fetch(`${baseUrl}/auth/invites/${rawToken}`)).json()
+  assert.equal(inviteDetails.organizationName, 'Razzo Africa Limited')
+})
+
+test('unauthorized roles cannot invite staff', { skip: !databaseAvailable }, async () => {
+  const salesSession = await login('sales@razzoproperty.test')
+  const response = await fetch(`${baseUrl}/settings/users/invite`, {
+    method: 'POST',
+    headers: { authorization: salesSession.authorization, 'content-type': 'application/json' },
+    body: JSON.stringify({ fullName: 'Should Fail', email: `blocked-${Date.now()}@razzoproperty.test` }),
+  })
+  assert.equal(response.status, 403)
+})
+
+test('expired and tampered invitation tokens are rejected safely', { skip: !databaseAvailable }, async () => {
+  const [[{ id: adminUserId }]] = await db.query(`SELECT id FROM users WHERE email = 'admin@razzoproperty.test' LIMIT 1`)
+
+  const expiredRaw = await createAuthToken(adminUserId, 'invite', -1000)
+  const expired = await fetch(`${baseUrl}/auth/invites/${expiredRaw}`)
+  assert.equal(expired.status, 404)
+
+  const validRaw = await createAuthToken(adminUserId, 'invite', 60 * 60 * 1000)
+  const tamperedRaw = `${validRaw.slice(0, -4)}dead`
+  const tampered = await fetch(`${baseUrl}/auth/invites/${tamperedRaw}`)
+  assert.equal(tampered.status, 404)
+})
+
+test('password reset requests always return the same generic response regardless of outcome', { skip: !databaseAvailable }, async () => {
+  const known = await fetch(`${baseUrl}/auth/forgot-password`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ email: 'admin@razzoproperty.test' }),
+  })
+  const unknown = await fetch(`${baseUrl}/auth/forgot-password`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ email: 'definitely-nobody@nowhere.test' }),
+  })
+  assert.equal(known.status, 200)
+  assert.equal(unknown.status, 200)
+  assert.deepEqual(await known.json(), await unknown.json())
+})
+
+test('password reset completes, consumes its token, and rejects the old password and reuse', { skip: !databaseAvailable }, async () => {
+  const stamp = Date.now()
+  const { body: signupBody } = await signup({ organizationName: `Reset Org ${stamp}`, password: 'OriginalPass123!' })
+  const rawToken = await createAuthToken(signupBody.user.id, 'password_reset', 60 * 60 * 1000)
+
+  const resetResponse = await fetch(`${baseUrl}/auth/reset-password/${rawToken}`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ password: 'BrandNewPass123!' }),
+  })
+  assert.equal(resetResponse.status, 200)
+
+  const oldPasswordLogin = await fetch(`${baseUrl}/auth/login`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ email: signupBody.user.email, password: 'OriginalPass123!' }),
+  })
+  assert.equal(oldPasswordLogin.status, 401)
+
+  const newPasswordLogin = await fetch(`${baseUrl}/auth/login`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ email: signupBody.user.email, password: 'BrandNewPass123!' }),
+  })
+  assert.equal(newPasswordLogin.status, 200)
+
+  const reuseResponse = await fetch(`${baseUrl}/auth/reset-password/${rawToken}`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ password: 'YetAnotherPass123!' }),
+  })
+  assert.equal(reuseResponse.status, 404)
+})
+
+test('password reset tokens are account-specific: one organization cannot reset another account sharing the same email', { skip: !databaseAvailable }, async () => {
+  const stamp = Date.now()
+  const sharedEmail = `shared-${stamp}@dup-reset.test`
+  const orgA = await signup({ organizationName: `Reset Dup A ${stamp}`, email: sharedEmail, password: 'OrgAPass123!' })
+  const orgB = await signup({ organizationName: `Reset Dup B ${stamp}`, email: sharedEmail, password: 'OrgBPass123!' })
+
+  const rawTokenForA = await createAuthToken(orgA.body.user.id, 'password_reset', 60 * 60 * 1000)
+  await fetch(`${baseUrl}/auth/reset-password/${rawTokenForA}`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ password: 'OrgANewPass123!' }),
+  })
+
+  // Org B's password must be completely unaffected by Org A's reset.
+  const orgBStillWorks = await fetch(`${baseUrl}/auth/login`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ email: sharedEmail, password: 'OrgBPass123!' }),
+  })
+  assert.equal(orgBStillWorks.status, 200)
+  assert.equal((await orgBStillWorks.json()).user.organizationId, orgB.body.organizationId)
+})
+
+test('session restoration and logout behave correctly', { skip: !databaseAvailable }, async () => {
+  const session = await login()
+  const refreshResponse = await fetch(`${baseUrl}/auth/refresh`, {
+    method: 'POST',
+    headers: { cookie: session.cookie },
+  })
+  assert.equal(refreshResponse.status, 200)
+  const refreshed = await refreshResponse.json()
+  assert.ok(refreshed.accessToken)
+
+  const meResponse = await fetch(`${baseUrl}/auth/me`, {
+    headers: { authorization: `Bearer ${refreshed.accessToken}` },
+  })
+  assert.equal(meResponse.status, 200)
+  assert.equal((await meResponse.json()).user.email, 'admin@razzoproperty.test')
+
+  const logoutResponse = await fetch(`${baseUrl}/auth/logout`, {
+    method: 'POST',
+    headers: { cookie: session.cookie },
+  })
+  assert.equal(logoutResponse.status, 204)
+})
+
+test('removed legacy slug-first endpoints no longer exist or expose information', { skip: !databaseAvailable }, async () => {
+  const demoUsers = await fetch(`${baseUrl}/auth/demo-users`)
+  assert.equal(demoUsers.status, 404)
+
+  const rolesForSlug = await fetch(`${baseUrl}/auth/organizations/razzo-africa/roles`)
+  assert.equal(rolesForSlug.status, 404)
+})
+
+test('access tokens are rejected if signed with the wrong issuer or audience', { skip: !databaseAvailable }, async () => {
+  const jwt = await import('jsonwebtoken')
+  const { env } = await import('../src/config/env.js')
+  const [[{ id: adminUserId }]] = await db.query(`SELECT id FROM users WHERE email = 'admin@razzoproperty.test' LIMIT 1`)
+
+  const wrongAudience = jwt.default.sign({ sub: adminUserId }, env.jwtSecret, {
+    expiresIn: '15m', issuer: 'razzoproperty-api', audience: 'some-other-audience',
+  })
+  const wrongIssuer = jwt.default.sign({ sub: adminUserId }, env.jwtSecret, {
+    expiresIn: '15m', issuer: 'some-other-issuer', audience: 'razzoproperty-web',
+  })
+  const noClaims = jwt.default.sign({ sub: adminUserId }, env.jwtSecret, { expiresIn: '15m' })
+
+  for (const token of [wrongAudience, wrongIssuer, noClaims]) {
+    // eslint-disable-next-line no-await-in-loop
+    const response = await fetch(`${baseUrl}/properties`, { headers: { authorization: `Bearer ${token}` } })
+    assert.equal(response.status, 401)
+  }
+})
+
+test('creates a minimal property when optional fields are absent, without crashing', { skip: !databaseAvailable }, async () => {
+  const session = await login()
+  const headers = { authorization: session.authorization, 'content-type': 'application/json' }
+  const id = `property-minimal-${Date.now()}`
+
+  const missingRequired = await fetch(`${baseUrl}/properties`, {
+    method: 'POST', headers,
+    body: JSON.stringify({ id, category: 'Apartment block', status: 'Active' }),
+  })
+  assert.equal(missingRequired.status, 400)
+
+  const minimalValid = await fetch(`${baseUrl}/properties`, {
+    method: 'POST', headers,
+    body: JSON.stringify({
+      id, title: 'Minimal Property', category: 'Apartment block', location: 'Nairobi',
+      owner: 'Savannah Holdings Ltd', price: 'KES 1/mo', status: 'Active',
+    }),
+  })
+  assert.equal(minimalValid.status, 201)
+  const created = await minimalValid.json()
+  assert.equal(created.beds, 0)
+  assert.equal(created.baths, 0)
+
+  assert.equal((await fetch(`${baseUrl}/properties/${id}`, { method: 'DELETE', headers })).status, 204)
 })

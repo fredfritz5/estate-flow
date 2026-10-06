@@ -7,6 +7,10 @@ export const env = {
   clientOrigins: (process.env.CLIENT_ORIGIN || 'http://127.0.0.1:5173,http://localhost:5173')
     .split(',')
     .map((origin) => origin.trim()),
+  // The single canonical frontend URL used to build links sent in emails (invites, password
+  // resets) - separate from clientOrigins, which is a list for CORS and not necessarily in a
+  // meaningful "preferred" order. Falls back to the first CORS origin in dev.
+  clientAppUrl: process.env.CLIENT_APP_URL || (process.env.CLIENT_ORIGIN || 'http://127.0.0.1:5173').split(',')[0].trim(),
   jwtSecret:
     process.env.JWT_SECRET ||
     'development-only-secret-change-before-production-please',

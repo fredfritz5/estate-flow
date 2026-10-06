@@ -5,6 +5,7 @@ import { toast } from 'sonner'
 import { DashboardCharts } from './DashboardCharts'
 import { TeamInbox, TodayWork } from './DashboardPanels'
 import { MetricGrid } from './MetricGrid'
+import { OnboardingChecklist } from './OnboardingChecklist'
 import { FeaturedInventory, PropertyDetail } from '../properties/PropertyPanels'
 import { dashboardApi } from '../../api'
 import type { DashboardSummary } from '../../api'
@@ -66,6 +67,8 @@ export function DashboardPage({
           </NavLink>
         </div>
       </section>
+
+      {summary ? <OnboardingChecklist summary={summary.onboarding} userName={user.name} /> : null}
 
       <section className="access-strip" aria-label="Current role access">
         <div>

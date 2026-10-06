@@ -60,15 +60,8 @@ export const settingsApi = {
     apiClient.put<{ data: SystemSetting[]; total: number }>('/settings/system-settings', { settings }),
   listRoles: () => apiClient.get<{ data: SettingsRole[]; total: number }>('/settings/roles'),
   listUsers: () => apiClient.get<{ data: SettingsUser[]; total: number }>('/settings/users'),
-  createUser: (payload: {
-    fullName: string
-    email: string
-    phone?: string
-    roleName?: string
-    roleId?: string
-    temporaryPassword?: string
-    isActive?: boolean
-  }) => apiClient.post<SettingsUser>('/settings/users', payload),
+  inviteUser: (payload: { fullName: string; email: string; phone?: string; roleName?: string; roleId?: string }) =>
+    apiClient.post<SettingsUser & { inviteUrl: string; emailSent: boolean }>('/settings/users/invite', payload),
   listNotificationTemplates: () =>
     apiClient.get<{ data: NotificationTemplate[]; total: number }>('/settings/notification-templates'),
   saveNotificationTemplate: (payload: Partial<NotificationTemplate> & { templateKey: string; channel: string; body: string }) =>
@@ -85,7 +78,7 @@ export const settingsApi = {
 
 export const usersApi = {
   list: settingsApi.listUsers,
-  create: settingsApi.createUser,
+  invite: settingsApi.inviteUser,
 }
 
 export const rolesApi = {

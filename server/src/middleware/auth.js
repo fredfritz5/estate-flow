@@ -11,7 +11,11 @@ export async function requireAuth(req, res, next) {
   }
 
   try {
-    const payload = jwt.verify(token, env.jwtSecret)
+    const payload = jwt.verify(token, env.jwtSecret, {
+      algorithms: ['HS256'],
+      issuer: 'razzoproperty-api',
+      audience: 'razzoproperty-web',
+    })
     const user = await findUserById(payload.sub)
 
     if (!user || user.status !== 'Active') {

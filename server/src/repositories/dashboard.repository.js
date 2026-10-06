@@ -30,7 +30,7 @@ export async function getDashboardSummary(organizationId, { month } = {}) {
     ...(selectedPeriod ? [selectedPeriod.start, selectedPeriod.end] : []),
   ]
 
-  const [[propertyStats], [unitStats], [invoiceStats], [maintenanceStats], [leaseRows], [invoiceRows], [maintenanceRows]] =
+  const [[propertyStats], [unitStats], [invoiceStats], [maintenanceStats], [leaseRows], [invoiceRows], [maintenanceRows], [teamStats], [tenantStats]] =
     await Promise.all([
       db.execute(
         `SELECT
@@ -104,12 +104,26 @@ export async function getDashboardSummary(organizationId, { month } = {}) {
          LIMIT 3`,
         scoped ? [organizationId] : [],
       ),
+      // Lightweight counts backing the first-time onboarding checklist - "has this org
+      // invited anyone beyond the owner, added any tenants yet" - reusing this same
+      // already-parallel query batch rather than a separate endpoint.
+      db.execute(
+        `SELECT COUNT(*) AS user_count FROM users
+         WHERE is_platform_admin = 0 AND status != 'Invited' ${scoped ? 'AND organization_id = ?' : ''}`,
+        scoped ? [organizationId] : [],
+      ),
+      db.execute(
+        `SELECT COUNT(*) AS tenant_count FROM tenants ${scoped ? 'WHERE organization_id = ?' : ''}`,
+        scoped ? [organizationId] : [],
+      ),
     ])
 
   const property = propertyStats[0] || {}
   const unit = unitStats[0] || {}
   const invoice = invoiceStats[0] || {}
   const maintenance = maintenanceStats[0] || {}
+  const team = teamStats[0] || {}
+  const tenant = tenantStats[0] || {}
   const unitCount = numberValue(unit.unit_count)
   const occupiedUnits = numberValue(unit.occupied_units)
   const occupancyRate = unitCount ? Math.round((occupiedUnits / unitCount) * 1000) / 10 : 0
@@ -161,6 +175,12 @@ export async function getDashboardSummary(organizationId, { month } = {}) {
       vacantUnits: numberValue(unit.vacant_units),
       maintenanceUnits: numberValue(unit.maintenance_units),
       occupancyRate,
+    },
+    onboarding: {
+      propertyCount: numberValue(property.property_count),
+      unitCount,
+      teamSize: numberValue(team.user_count),
+      tenantCount: numberValue(tenant.tenant_count),
     },
     activities: [
       ...leaseRows.map((lease) => ({

@@ -1,8 +1,17 @@
 import bcrypt from 'bcryptjs'
 import { randomUUID } from 'node:crypto'
+import { env } from '../config/env.js'
 import { db } from '../config/database.js'
 import { sendSms } from '../integrations/advantasms.client.js'
+import { sendEmail } from '../integrations/smtp.client.js'
 import { getPermissionsForRole } from '../security/permissions.js'
+import { createAuthToken } from './authToken.repository.js'
+
+async function loadSmtpCredentials(organizationId) {
+  const integrations = await listIntegrations(organizationId)
+  const integration = integrations.find((row) => row.providerKey === 'smtp')
+  return integration?.isEnabled ? integration.configValues || {} : {}
+}
 
 function parseJson(value) {
   if (!value) return null
@@ -257,28 +266,43 @@ export async function listUsers(organizationId) {
   return rows.map(mapUser)
 }
 
-export async function createUser(organizationId, payload) {
-  const passwordHash = await bcrypt.hash(payload.temporaryPassword, 12)
+// Creates the user row in a not-yet-usable state (status: 'Invited', an unguessable
+// placeholder password hash no one will ever type) and a single-use invite token, then emails
+// the raw token as a link - no temporary password for an admin to relay out of band. The
+// placeholder hash keeps password_hash's NOT NULL constraint satisfied without weakening
+// anything: the row is unusable for login regardless, since status isn't 'Active' yet.
+export async function inviteUser(organizationId, payload, invitedBy) {
+  const placeholderHash = await bcrypt.hash(randomUUID(), 12)
   const id = payload.id || `usr_${randomUUID()}`
   await db.execute(
     `INSERT INTO users
       (id, organization_id, is_platform_admin, full_name, email, phone, password_hash, role_name, status, is_active)
-     VALUES (?, ?, 0, ?, ?, ?, ?, ?, ?, ?)`,
+     VALUES (?, ?, 0, ?, ?, ?, ?, ?, 'Invited', 1)`,
     [
       id,
       organizationId,
       payload.fullName,
       payload.email.toLowerCase(),
       payload.phone || null,
-      passwordHash,
+      placeholderHash,
       payload.roleName || payload.roleId || 'Tenant',
-      payload.status || 'Active',
-      payload.isActive === false ? 0 : 1,
     ],
   )
+
+  const rawToken = await createAuthToken(id, 'invite', 7 * 24 * 60 * 60 * 1000)
+  const inviteUrl = `${env.clientAppUrl}/invite/${rawToken}`
+  const emailResult = await sendEmail(
+    await loadSmtpCredentials(organizationId),
+    payload.email,
+    `You're invited to join ${invitedBy.organizationName} on RazzoProperty`,
+    `Hi ${payload.fullName},\n\n${invitedBy.name} has invited you to join ${invitedBy.organizationName} on RazzoProperty as a ${payload.roleName || 'Tenant'}.\n\nSet up your account: ${inviteUrl}\n\nThis link expires in 7 days.`,
+  )
+
   const users = await listUsers(organizationId)
-  return users.find((user) => user.id === id)
+  const user = users.find((row) => row.id === id)
+  return { ...user, inviteUrl, emailSent: emailResult.status === 'Sent' }
 }
+
 
 export async function listAuditLogs(organizationId, { limit = 100 } = {}) {
   const safeLimit = Math.min(Math.max(Number(limit) || 100, 1), 500)

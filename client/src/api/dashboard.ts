@@ -27,6 +27,12 @@ export type DashboardSummary = {
     maintenanceUnits: number
     occupancyRate: number
   }
+  onboarding: {
+    propertyCount: number
+    unitCount: number
+    teamSize: number
+    tenantCount: number
+  }
   activities: {
     title: string
     detail: string
