@@ -32,6 +32,7 @@ import { PropertiesPage, UnitDetailPage, UnitsPage } from './modules/properties'
 import { decommissionProperty, propertiesApi, reactivateProperty } from './modules/properties'
 import { ReportsPage } from './modules/reports'
 import { SalesPage } from './modules/sales'
+import { ImportPage } from './modules/import'
 import { RentCollectionPage, SettingsPage } from './modules/settings'
 import { TenantsPage } from './modules/tenants'
 import type { FormValues, PropertyRecord } from './types'
@@ -94,6 +95,7 @@ function RazzoPropertyApp() {
     return () => window.removeEventListener('resize', handleResize)
   }, [])
 
+  const [propertiesRefreshTick, setPropertiesRefreshTick] = useState(0)
   useEffect(() => {
     if (!user) return
     let active = true
@@ -116,7 +118,7 @@ function RazzoPropertyApp() {
     return () => {
       active = false
     }
-  }, [user])
+  }, [user, propertiesRefreshTick])
 
   if (!user) {
     return (
@@ -373,6 +375,7 @@ function RazzoPropertyApp() {
                   onReactivateProperty={handleReactivateProperty}
                   onSelectProperty={setSelectedPropertyId}
                   onSaveProperty={handleSaveProperty}
+                  onPropertiesImported={() => setPropertiesRefreshTick((current) => current + 1)}
                 />
               </ProtectedRoute>
             }
@@ -420,6 +423,7 @@ function RazzoPropertyApp() {
           <Route path="/reports" element={<ProtectedRoute permission="report:read" user={user}><ReportsPage user={user} /></ProtectedRoute>} />
           <Route path="/settings" element={<ProtectedRoute permission="role:manage" user={user}><SettingsPage /></ProtectedRoute>} />
           <Route path="/settings/rent-collection" element={<ProtectedRoute permission="role:manage" user={user}><RentCollectionPage /></ProtectedRoute>} />
+          <Route path="/settings/data-import" element={<ProtectedRoute permission="property:create" user={user}><ImportPage /></ProtectedRoute>} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </main>

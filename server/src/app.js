@@ -11,6 +11,7 @@ import { auditMutations } from './middleware/audit.js'
 import { authRouter } from './routes/auth.routes.js'
 import { dashboardRouter } from './routes/dashboard.routes.js'
 import { documentsRouter } from './routes/documents.routes.js'
+import { importRouter } from './routes/import.routes.js'
 import { lookupsRouter } from './routes/lookups.routes.js'
 import { accountingRouter, maintenanceRouter, reportsRouter, salesRouter } from './routes/modules.routes.js'
 import { ownersRouter } from './routes/owners.routes.js'
@@ -86,6 +87,7 @@ export function createApp() {
   app.use('/api/v1/reports', reportsRouter)
   app.use('/api/v1/rentals', rentalRouter)
   app.use('/api/v1/documents', documentsRouter)
+  app.use('/api/v1/imports', importRouter)
   app.use('/api/v1/settings', settingsRouter)
   app.use('/api/v1/workflows', workflowRouter)
 

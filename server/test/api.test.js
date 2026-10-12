@@ -6,6 +6,8 @@ import { runMigrations } from '../src/database/migrate.js'
 import { seedDatabase } from '../src/database/seed.js'
 import { seedTestFixtures } from './fixtures.js'
 import { createAuthToken } from '../src/repositories/authToken.repository.js'
+import { generateModuleTemplate, generateOnboardingTemplate } from '../src/services/bulkImport.service.js'
+import ExcelJS from 'exceljs'
 
 let databaseAvailable = false
 try {
@@ -59,6 +61,41 @@ async function signup(overrides = {}) {
     body: JSON.stringify(payload),
   })
   return { response, body: await response.json(), payload }
+}
+
+async function buildOnboardingWorkbookBuffer({ owners = [], properties = [], units = [], tenantsLeases = [] } = {}) {
+  const workbook = generateOnboardingTemplate()
+  const setRow = (sheetName, rowNum, values) => {
+    const sheet = workbook.getWorksheet(sheetName)
+    values.forEach((v, i) => { sheet.getCell(rowNum, i + 1).value = v })
+  }
+  owners.forEach((row, i) => setRow('Owners', 2 + i, row))
+  properties.forEach((row, i) => setRow('Properties', 2 + i, row))
+  units.forEach((row, i) => setRow('Units', 2 + i, row))
+  tenantsLeases.forEach((row, i) => setRow('Tenants & Leases', 2 + i, row))
+  const arrayBuffer = await workbook.xlsx.writeBuffer()
+  return Buffer.from(arrayBuffer)
+}
+
+function importFormData(buffer, filename = 'import.xlsx') {
+  const formData = new FormData()
+  formData.append('file', new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), filename)
+  return formData
+}
+
+const MODULE_SHEET_NAME = { owners: 'Owners', properties: 'Properties', units: 'Units', 'tenants-leases': 'Tenants & Leases', vendors: 'Vendors' }
+
+async function buildModuleWorkbookBuffer(moduleKey, rows) {
+  const workbook = generateModuleTemplate(moduleKey === 'tenants-leases' ? 'tenantsLeases' : moduleKey)
+  const sheet = workbook.getWorksheet(MODULE_SHEET_NAME[moduleKey])
+  rows.forEach((row, i) => row.forEach((value, col) => { sheet.getCell(2 + i, col + 1).value = value }))
+  return Buffer.from(await workbook.xlsx.writeBuffer())
+}
+
+async function importModule(moduleKey, action, headers, rows, query = '') {
+  const buffer = await buildModuleWorkbookBuffer(moduleKey, rows)
+  const response = await fetch(`${baseUrl}/imports/${moduleKey}/${action}${query}`, { method: 'POST', headers, body: importFormData(buffer) })
+  return { response, body: await response.json() }
 }
 
 async function platformLogin(email = 'platform@razzoproperty.test') {
@@ -1425,3 +1462,565 @@ test('creates a minimal property when optional fields are absent, without crashi
 
   assert.equal((await fetch(`${baseUrl}/properties/${id}`, { method: 'DELETE', headers })).status, 204)
 })
+
+async function cleanupImportedProperty(headers, title) {
+  const propsResponse = await fetch(`${baseUrl}/properties`, { headers })
+  const props = (await propsResponse.json()).data.filter((p) => p.title === title)
+  for (const property of props) {
+    // eslint-disable-next-line no-await-in-loop
+    const unitsResponse = await fetch(`${baseUrl}/rentals/units?propertyId=${property.id}`, { headers })
+    // eslint-disable-next-line no-await-in-loop
+    const units = await unitsResponse.json().catch(() => ({ data: [] }))
+    for (const unit of units.data || []) {
+      // eslint-disable-next-line no-await-in-loop
+      await fetch(`${baseUrl}/rentals/units/${unit.id}`, { method: 'DELETE', headers }).catch(() => {})
+    }
+    // eslint-disable-next-line no-await-in-loop
+    await fetch(`${baseUrl}/properties/${property.id}`, { method: 'DELETE', headers }).catch(() => {})
+  }
+}
+
+test('bulk import: onboarding template downloads as a valid xlsx with the expected sheets', { skip: !databaseAvailable }, async () => {
+  const session = await login()
+  const response = await fetch(`${baseUrl}/imports/onboarding/template`, {
+    headers: { authorization: session.authorization },
+  })
+  assert.equal(response.status, 200)
+  assert.ok(response.headers.get('content-type').includes('spreadsheetml'))
+  const buffer = Buffer.from(await response.arrayBuffer())
+  const workbook = new ExcelJS.Workbook()
+  await workbook.xlsx.load(buffer)
+  assert.deepEqual(
+    workbook.worksheets.map((s) => s.name),
+    ['Owners', 'Properties', 'Units', 'Tenants & Leases'],
+  )
+  // Row 1 must be headers, with no instruction/example rows above or below it.
+  const ownersSheet = workbook.getWorksheet('Owners')
+  assert.equal(ownersSheet.getCell(1, 1).value, 'Owner Ref *')
+  assert.equal(ownersSheet.getCell(2, 1).value, null) // no pre-filled example data
+})
+
+test('bulk import: a valid onboarding workbook creates correctly linked owner/property/units/tenant/lease', { skip: !databaseAvailable }, async () => {
+  const session = await login()
+  const headers = { authorization: session.authorization }
+  const stamp = Date.now()
+  const title = `Import Test Property ${stamp}`
+  // Ref codes are now durable per-organization (not just within one workbook), so every test
+  // that shares the seeded admin org must use ref codes unique to itself, the same way emails
+  // and titles already are, or it will collide with refs another test registered earlier.
+  const buffer = await buildOnboardingWorkbookBuffer({
+    owners: [[`OWN-${stamp}`, `Import Owner ${stamp}`, '0711000000', `import-owner-${stamp}@test.local`, 'Percentage', 10]],
+    properties: [[`PROP-${stamp}`, title, `OWN-${stamp}`, 'Apartment Block', '', 'Nairobi', 'Westlands', 'Near mall', '', '', '', '', '', '']],
+    units: [
+      [`UNIT-${stamp}-1`, `PROP-${stamp}`, 'A-01', 'Bedsitter', 8500, 8500, 0, 'Vacant', 'No'],
+      [`UNIT-${stamp}-2`, `PROP-${stamp}`, 'A-02', 'One Bedroom Apartment', 15000, 15000, 500, 'Occupied', 'Yes'],
+    ],
+    tenantsLeases: [[`TEN-${stamp}`, `Import Tenant ${stamp}`, '0700000000', `import-tenant-${stamp}@test.local`, `UNIT-${stamp}-2`, '2026-01-01', '2026-12-31', 15000, 15000, 'Active']],
+  })
+
+  const previewResponse = await fetch(`${baseUrl}/imports/onboarding/preview`, {
+    method: 'POST', headers, body: importFormData(buffer),
+  })
+  assert.equal(previewResponse.status, 200)
+  const preview = await previewResponse.json()
+  assert.equal(preview.ok, true)
+  assert.equal(preview.sheets.owners.counts.create, 1)
+  assert.equal(preview.sheets.properties.counts.create, 1)
+  assert.equal(preview.sheets.units.counts.create, 2)
+  assert.equal(preview.sheets.tenantsLeases.counts.create, 1)
+
+  const confirmResponse = await fetch(`${baseUrl}/imports/onboarding/confirm`, {
+    method: 'POST', headers, body: importFormData(buffer),
+  })
+  assert.equal(confirmResponse.status, 201)
+  const confirmed = await confirmResponse.json()
+  assert.deepEqual(confirmed.created, { owners: 1, properties: 1, units: 2, leases: 1 })
+
+  const propertiesList = await (await fetch(`${baseUrl}/properties`, { headers })).json()
+  const created = propertiesList.data.find((p) => p.title === title)
+  assert.ok(created)
+  assert.equal(created.owner, `Import Owner ${stamp}`)
+
+  await cleanupImportedProperty(headers, title)
+  await fetch(`${baseUrl}/owners`, { headers }).then((r) => r.json()).then(async (owners) => {
+    const owner = owners.data.find((o) => o.email === `import-owner-${stamp}@test.local`)
+    if (owner) await fetch(`${baseUrl}/owners/${owner.id}`, { method: 'DELETE', headers })
+  })
+})
+
+test('bulk import: missing required fields are reported per-row without crashing', { skip: !databaseAvailable }, async () => {
+  const session = await login()
+  const headers = { authorization: session.authorization }
+  const buffer = await buildOnboardingWorkbookBuffer({
+    owners: [[`OWN-${Date.now()}`, '', '', '', '', '']], // Owner Name is required and blank
+    properties: [],
+    units: [],
+    tenantsLeases: [],
+  })
+  const response = await fetch(`${baseUrl}/imports/onboarding/preview`, { method: 'POST', headers, body: importFormData(buffer) })
+  assert.equal(response.status, 200)
+  const result = await response.json()
+  assert.equal(result.ok, false)
+  assert.equal(result.sheets.owners.counts.error, 1)
+  assert.ok(result.sheets.owners.rows[0].errors.some((e) => e.field === 'Owner Name'))
+})
+
+test('bulk import: a dangling reference (unit pointing at a nonexistent property) is reported, not crashed', { skip: !databaseAvailable }, async () => {
+  const session = await login()
+  const headers = { authorization: session.authorization }
+  const stamp = Date.now()
+  const buffer = await buildOnboardingWorkbookBuffer({
+    owners: [[`OWN-${stamp}`, 'Ref Test Owner', '0711000000', `reftest-${stamp}@test.local`, 'Percentage', 10]],
+    properties: [],
+    units: [[`UNIT-${stamp}`, `PROP-DOES-NOT-EXIST-${stamp}`, 'A-01', 'Bedsitter', 8500, 8500, 0, 'Vacant', 'No']],
+    tenantsLeases: [],
+  })
+  const response = await fetch(`${baseUrl}/imports/onboarding/preview`, { method: 'POST', headers, body: importFormData(buffer) })
+  const result = await response.json()
+  assert.equal(result.ok, false)
+  assert.equal(result.sheets.units.counts.error, 1)
+  assert.ok(result.sheets.units.rows[0].errors.some((e) => e.field === 'Property Ref'))
+})
+
+test('bulk import: duplicate unit numbers within the same property in one sheet are rejected', { skip: !databaseAvailable }, async () => {
+  const session = await login()
+  const headers = { authorization: session.authorization }
+  const stamp = Date.now()
+  const buffer = await buildOnboardingWorkbookBuffer({
+    owners: [[`OWN-${stamp}`, 'Dup Test Owner', '0711000000', `duptest-${stamp}@test.local`, 'Percentage', 10]],
+    properties: [[`PROP-${stamp}`, `Dup Test Property ${stamp}`, `OWN-${stamp}`, 'Apartment Block', '', 'Nairobi', 'Westlands', '', '', '', '', '', '']],
+    units: [
+      [`UNIT-${stamp}-1`, `PROP-${stamp}`, 'A-01', 'Bedsitter', 8500, 8500, 0, 'Vacant', 'No'],
+      [`UNIT-${stamp}-2`, `PROP-${stamp}`, 'A-01', 'Bedsitter', 8500, 8500, 0, 'Vacant', 'No'],
+    ],
+    tenantsLeases: [],
+  })
+  const response = await fetch(`${baseUrl}/imports/onboarding/preview`, { method: 'POST', headers, body: importFormData(buffer) })
+  const result = await response.json()
+  assert.equal(result.sheets.units.counts.error, 1)
+})
+
+test('bulk import: re-uploading the same workbook skips the existing owner and errors the duplicate tenant instead of crashing', { skip: !databaseAvailable }, async () => {
+  const session = await login()
+  const headers = { authorization: session.authorization }
+  const stamp = Date.now()
+  const title = `Idempotency Test Property ${stamp}`
+  const buffer = await buildOnboardingWorkbookBuffer({
+    owners: [[`OWN-${stamp}`, `Idempotency Owner ${stamp}`, '0711000000', `idempotency-${stamp}@test.local`, 'Percentage', 10]],
+    properties: [[`PROP-${stamp}`, title, `OWN-${stamp}`, 'Apartment Block', '', 'Nairobi', 'Westlands', '', '', '', '', '', '']],
+    units: [[`UNIT-${stamp}`, `PROP-${stamp}`, 'A-01', 'Bedsitter', 8500, 8500, 0, 'Vacant', 'No']],
+    tenantsLeases: [[`TEN-${stamp}`, `Idempotency Tenant ${stamp}`, '0700000000', `idempotency-tenant-${stamp}@test.local`, `UNIT-${stamp}`, '2026-01-01', '2026-12-31', 8500, 8500, 'Active']],
+  })
+
+  const first = await fetch(`${baseUrl}/imports/onboarding/confirm`, { method: 'POST', headers, body: importFormData(buffer) })
+  assert.equal(first.status, 201)
+  const firstResult = await first.json()
+  assert.deepEqual(firstResult.created, { owners: 1, properties: 1, units: 1, leases: 1 })
+
+  const second = await fetch(`${baseUrl}/imports/onboarding/confirm`, { method: 'POST', headers, body: importFormData(buffer) })
+  assert.equal(second.status, 201)
+  const secondResult = await second.json()
+  assert.equal(secondResult.skipped.owners, 1)
+  assert.equal(secondResult.created.owners, 0)
+  assert.equal(secondResult.created.leases, 0) // tenant email collides -> errors, not a silent duplicate
+
+  // Clean up both the original and the second run's duplicate property (properties have no
+  // natural key, so re-running the same workbook does create a second property - documented
+  // limitation, not a defect under test here).
+  await cleanupImportedProperty(headers, title)
+  await fetch(`${baseUrl}/owners`, { headers }).then((r) => r.json()).then(async (owners) => {
+    const owner = owners.data.find((o) => o.email === `idempotency-${stamp}@test.local`)
+    if (owner) await fetch(`${baseUrl}/owners/${owner.id}`, { method: 'DELETE', headers })
+  })
+})
+
+test('bulk import: a user missing any one of the required permissions is rejected', { skip: !databaseAvailable }, async () => {
+  const session = await login('sales@razzoproperty.test')
+  const buffer = await buildOnboardingWorkbookBuffer({ owners: [['OWN1', 'Should Fail', '', '', '', '']] })
+  const response = await fetch(`${baseUrl}/imports/onboarding/preview`, {
+    method: 'POST',
+    headers: { authorization: session.authorization },
+    body: importFormData(buffer),
+  })
+  assert.equal(response.status, 403)
+  const body = await response.json()
+  assert.ok(Array.isArray(body.missingPermissions) && body.missingPermissions.length > 0)
+})
+
+test('bulk import: an org A import cannot resolve or create against org B records, even with identical reference strings', { skip: !databaseAvailable }, async () => {
+  const stamp = Date.now()
+  const orgA = await signup({ organizationName: `Import Org A ${stamp}` })
+  const orgB = await signup({ organizationName: `Import Org B ${stamp}` })
+  const headersA = { authorization: `Bearer ${orgA.body.accessToken}` }
+  const headersB = { authorization: `Bearer ${orgB.body.accessToken}` }
+
+  // Org B creates a real owner with ref "OWN1" in spirit (the ref itself is workbook-scoped,
+  // so what actually matters is that Org A's own workbook, using the same ref string, must
+  // resolve against ITS OWN uploaded Owners sheet, never against org B's data).
+  const bufferB = await buildOnboardingWorkbookBuffer({
+    owners: [['OWN1', `Org B Owner ${stamp}`, '0711000000', `orgb-owner-${stamp}@test.local`, 'Percentage', 10]],
+  })
+  const confirmB = await fetch(`${baseUrl}/imports/onboarding/confirm`, { method: 'POST', headers: headersB, body: importFormData(bufferB) })
+  assert.equal(confirmB.status, 201)
+
+  // Org A uploads a workbook whose Properties sheet references "OWN1" but never defines it
+  // on an Owners sheet of its own - this must fail as a dangling reference, not silently
+  // resolve to org B's owner.
+  const bufferA = await buildOnboardingWorkbookBuffer({
+    properties: [['PROP1', `Org A Property ${stamp}`, 'OWN1', 'Apartment Block', '', 'Nairobi', 'Westlands', '', '', '', '', '', '']],
+  })
+  const previewA = await fetch(`${baseUrl}/imports/onboarding/preview`, { method: 'POST', headers: headersA, body: importFormData(bufferA) })
+  const resultA = await previewA.json()
+  assert.equal(resultA.sheets.properties.counts.error, 1)
+  assert.ok(resultA.sheets.properties.rows[0].errors.some((e) => e.field === 'Owner Ref'))
+
+  const orgAProperties = await (await fetch(`${baseUrl}/properties`, { headers: headersA })).json()
+  assert.ok(!orgAProperties.data.some((p) => p.title === `Org A Property ${stamp}`))
+
+  await fetch(`${baseUrl}/owners`, { headers: headersB }).then((r) => r.json()).then(async (owners) => {
+    const owner = owners.data.find((o) => o.email === `orgb-owner-${stamp}@test.local`)
+    if (owner) await fetch(`${baseUrl}/owners/${owner.id}`, { method: 'DELETE', headers: headersB })
+  })
+})
+
+test('bulk import: vendors template and import flow works end to end with duplicate-name skip', { skip: !databaseAvailable }, async () => {
+  const session = await login()
+  const headers = { authorization: session.authorization }
+  const stamp = Date.now()
+  const vendorName = `Import Vendor ${stamp}`
+
+  const templateResponse = await fetch(`${baseUrl}/imports/vendors/template`, { headers })
+  assert.equal(templateResponse.status, 200)
+
+  const workbook = (await import('../src/services/bulkImport.service.js')).generateVendorsTemplate()
+  workbook.getWorksheet('Vendors').getCell(2, 1).value = 'VEN1'
+  workbook.getWorksheet('Vendors').getCell(2, 2).value = vendorName
+  workbook.getWorksheet('Vendors').getCell(2, 3).value = 'Plumbing'
+  workbook.getWorksheet('Vendors').getCell(2, 4).value = '0722000000'
+  const buffer = Buffer.from(await workbook.xlsx.writeBuffer())
+
+  const confirmResponse = await fetch(`${baseUrl}/imports/vendors/confirm`, { method: 'POST', headers, body: importFormData(buffer) })
+  assert.equal(confirmResponse.status, 201)
+  assert.deepEqual((await confirmResponse.json()).created, { vendors: 1 })
+
+  const second = await fetch(`${baseUrl}/imports/vendors/confirm`, { method: 'POST', headers, body: importFormData(buffer) })
+  const secondResult = await second.json()
+  assert.deepEqual(secondResult.skipped, { vendors: 1 })
+
+  const vendorsList = await (await fetch(`${baseUrl}/workflows/maintenance/vendors`, { headers })).json()
+  const created = vendorsList.data.find((v) => v.name === vendorName)
+  if (created) await fetch(`${baseUrl}/workflows/maintenance/vendors/${created.id}`, { method: 'DELETE', headers }).catch(() => {})
+})
+
+test('module imports: four separate uploads, days apart in spirit, correctly recognize records from earlier uploads via durable references', { skip: !databaseAvailable }, async () => {
+  const stamp = Date.now()
+  const org = await signup({ organizationName: `Module Import Org ${stamp}` })
+  const headers = { authorization: `Bearer ${org.body.accessToken}` }
+  const ownerRef = `OWN-${stamp}`
+  const propertyRef = `PROP-${stamp}`
+  const unitRefA = `UNIT-${stamp}-A`
+  const unitRefB = `UNIT-${stamp}-B`
+
+  // Upload 1: Owners, alone.
+  const ownersResult = await importModule('owners', 'confirm', headers, [
+    [ownerRef, `Sequential Owner ${stamp}`, '0711000000', `sequential-owner-${stamp}@test.local`, 'Percentage', 10],
+  ])
+  assert.equal(ownersResult.response.status, 201)
+  assert.deepEqual(ownersResult.body.created, { owners: 1 })
+
+  // Upload 2: Properties, a separate request entirely, referencing yesterday's owner ref.
+  const propertiesResult = await importModule('properties', 'confirm', headers, [
+    [propertyRef, `Sequential Property ${stamp}`, ownerRef, 'Apartment Block', '', 'Nairobi', 'Westlands', '', '', '', '', '', ''],
+  ])
+  assert.equal(propertiesResult.response.status, 201)
+  assert.deepEqual(propertiesResult.body.created, { properties: 1 })
+
+  // Upload 3: Units, another separate request, referencing the property ref from upload 2.
+  const unitsResult = await importModule('units', 'confirm', headers, [
+    [unitRefA, propertyRef, 'A-01', 'Bedsitter', 8500, 8500, 0, 'Vacant', 'No'],
+    [unitRefB, propertyRef, 'A-02', 'One Bedroom Apartment', 15000, 15000, 500, 'Vacant', 'No'],
+  ])
+  assert.equal(unitsResult.response.status, 201)
+  assert.deepEqual(unitsResult.body.created, { units: 2 })
+
+  // Upload 4: Tenants & Leases, referencing a unit ref from upload 3.
+  const tenantsResult = await importModule('tenants-leases', 'confirm', headers, [
+    [`TEN-${stamp}`, `Sequential Tenant ${stamp}`, '0700000000', `sequential-tenant-${stamp}@test.local`, unitRefB, '2026-01-01', '2026-12-31', 15000, 15000, 'Active'],
+  ])
+  assert.equal(tenantsResult.response.status, 201)
+  assert.deepEqual(tenantsResult.body.created, { leases: 1 })
+
+  // Verify the full chain actually linked correctly end to end.
+  const propertiesList = await (await fetch(`${baseUrl}/properties`, { headers })).json()
+  const property = propertiesList.data.find((p) => p.title === `Sequential Property ${stamp}`)
+  assert.ok(property)
+  assert.equal(property.owner, `Sequential Owner ${stamp}`)
+
+  const unitsList = await (await fetch(`${baseUrl}/rentals/units?propertyId=${property.id}`, { headers })).json()
+  assert.equal(unitsList.data.length, 2)
+  const occupiedUnit = unitsList.data.find((u) => u.unitNumber === 'A-02')
+  assert.equal(occupiedUnit.availabilityStatus, 'Occupied')
+  const vacantUnit = unitsList.data.find((u) => u.unitNumber === 'A-01')
+  assert.equal(vacantUnit.availabilityStatus, 'Vacant')
+
+  // Re-upload all four, exactly as given, in the same order - nothing should duplicate.
+  const ownersAgain = await importModule('owners', 'confirm', headers, [
+    [ownerRef, `Sequential Owner ${stamp}`, '0711000000', `sequential-owner-${stamp}@test.local`, 'Percentage', 10],
+  ])
+  assert.deepEqual(ownersAgain.body.created, { owners: 0 })
+  assert.deepEqual(ownersAgain.body.skipped, { owners: 1 })
+
+  const propertiesAgain = await importModule('properties', 'confirm', headers, [
+    [propertyRef, `Sequential Property ${stamp}`, ownerRef, 'Apartment Block', '', 'Nairobi', 'Westlands', '', '', '', '', '', ''],
+  ])
+  assert.deepEqual(propertiesAgain.body.created, { properties: 0 })
+  assert.deepEqual(propertiesAgain.body.skipped, { properties: 1 })
+
+  const unitsAgain = await importModule('units', 'confirm', headers, [
+    [unitRefA, propertyRef, 'A-01', 'Bedsitter', 8500, 8500, 0, 'Vacant', 'No'],
+    [unitRefB, propertyRef, 'A-02', 'One Bedroom Apartment', 15000, 15000, 500, 'Occupied', 'Yes'],
+  ])
+  assert.deepEqual(unitsAgain.body.created, { units: 0 })
+  assert.deepEqual(unitsAgain.body.skipped, { units: 2 })
+
+  const unitsListAfter = await (await fetch(`${baseUrl}/rentals/units?propertyId=${property.id}`, { headers })).json()
+  assert.equal(unitsListAfter.data.length, 2) // still exactly two, not four
+
+  const propertiesListAfter = await (await fetch(`${baseUrl}/properties`, { headers })).json()
+  assert.equal(propertiesListAfter.data.filter((p) => p.title === `Sequential Property ${stamp}`).length, 1) // not duplicated this time - durable ref caught it
+})
+
+test('module imports: an unresolved reference offers suggested existing matches, and manual mapping fixes it', { skip: !databaseAvailable }, async () => {
+  const session = await login()
+  const headers = { authorization: session.authorization, 'content-type': 'application/json' }
+  const stamp = Date.now()
+  const ownerName = `Manually Created Owner ${stamp}`
+
+  // An owner created the ordinary way (not via import) before any import existed.
+  const ownerResponse = await fetch(`${baseUrl}/owners`, {
+    method: 'POST', headers,
+    body: JSON.stringify({ fullName: ownerName, email: `manual-owner-${stamp}@test.local`, managementFeeType: 'Flat', managementFeeValue: 0, isActive: true }),
+  })
+  assert.equal(ownerResponse.status, 201)
+  const manualOwner = await ownerResponse.json()
+
+  // A Properties import references an Owner Ref that was never actually imported.
+  const unresolvedRef = `OWN-NEVERIMPORTED-${stamp}`
+  const preview = await importModule('properties', 'preview', { authorization: session.authorization }, [
+    [`PROP-${stamp}`, `Manual Mapping Test Property ${stamp}`, unresolvedRef, 'Apartment Block', '', 'Nairobi', 'Westlands', '', '', '', '', '', ''],
+  ])
+  assert.equal(preview.response.status, 200)
+  assert.equal(preview.body.sheets.properties.counts.error, 1)
+  const errorRow = preview.body.sheets.properties.rows[0]
+  assert.equal(errorRow.unresolvedReference.entityType, 'owner')
+  assert.ok(errorRow.suggestedMatches.some((m) => m.label === ownerName))
+
+  // Map the reference by hand to the manually-created owner.
+  const mapResponse = await fetch(`${baseUrl}/imports/references/map`, {
+    method: 'POST', headers,
+    body: JSON.stringify({ entityType: 'owner', refCode: unresolvedRef, entityId: manualOwner.id }),
+  })
+  assert.equal(mapResponse.status, 201)
+
+  // The same import now resolves cleanly.
+  const previewAfterMapping = await importModule('properties', 'preview', { authorization: session.authorization }, [
+    [`PROP-${stamp}`, `Manual Mapping Test Property ${stamp}`, unresolvedRef, 'Apartment Block', '', 'Nairobi', 'Westlands', '', '', '', '', '', ''],
+  ])
+  assert.equal(previewAfterMapping.body.sheets.properties.counts.error, 0)
+  assert.equal(previewAfterMapping.body.sheets.properties.counts.create, 1)
+
+  await fetch(`${baseUrl}/owners/${manualOwner.id}`, { method: 'DELETE', headers })
+})
+
+test('module imports: importing units from a specific property page pre-fills that property without the file naming it', { skip: !databaseAvailable }, async () => {
+  const session = await login()
+  const headers = { authorization: session.authorization, 'content-type': 'application/json' }
+  const stamp = Date.now()
+
+  const propertyResponse = await fetch(`${baseUrl}/properties`, {
+    method: 'POST', headers,
+    body: JSON.stringify({
+      id: `property-context-${stamp}`, title: `Context Property ${stamp}`, category: 'Apartment block',
+      location: 'Nairobi', owner: 'Savannah Holdings Ltd', price: 'KES 1/mo', status: 'Active',
+    }),
+  })
+  assert.equal(propertyResponse.status, 201)
+  const property = await propertyResponse.json()
+
+  // The file's own Property Ref column is left blank - the context from the page should fill it.
+  const result = await importModule('units', 'confirm', { authorization: session.authorization }, [
+    [`UNIT-CTX-${stamp}`, '', 'A-01', 'Bedsitter', 8500, 8500, 0, 'Vacant', 'No'],
+  ], `?propertyId=${encodeURIComponent(property.id)}`)
+  assert.equal(result.response.status, 201)
+  assert.deepEqual(result.body.created, { units: 1 })
+
+  const unitsList = await (await fetch(`${baseUrl}/rentals/units?propertyId=${property.id}`, { headers })).json()
+  assert.equal(unitsList.data.length, 1)
+
+  await fetch(`${baseUrl}/properties/${property.id}`, { method: 'DELETE', headers })
+})
+
+test('module imports: a context propertyId belonging to another organization is never trusted', { skip: !databaseAvailable }, async () => {
+  const stamp = Date.now()
+  const orgA = await signup({ organizationName: `Context Isolation Org A ${stamp}` })
+  const orgB = await signup({ organizationName: `Context Isolation Org B ${stamp}` })
+  const headersA = { authorization: `Bearer ${orgA.body.accessToken}` }
+
+  const propertyB = await fetch(`${baseUrl}/properties`, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${orgB.body.accessToken}`, 'content-type': 'application/json' },
+    body: JSON.stringify({
+      id: `property-orgb-${stamp}`, title: `Org B Property ${stamp}`, category: 'Apartment block',
+      location: 'Nairobi', owner: 'Someone', price: 'KES 1/mo', status: 'Active',
+    }),
+  }).then((r) => r.json())
+
+  // Org A tries to import a unit using org B's propertyId as the context - must be rejected
+  // as unresolved, never silently attached to another organization's property.
+  const result = await importModule('units', 'preview', headersA, [
+    [`UNIT-${stamp}`, '', 'A-01', 'Bedsitter', 8500, 8500, 0, 'Vacant', 'No'],
+  ], `?propertyId=${encodeURIComponent(propertyB.id)}`)
+  assert.equal(result.body.sheets.units.counts.error, 1)
+})
+
+test('bulk import: a valid but non-Excel-authored workbook (prefixed XML namespaces) is read correctly instead of crashing', { skip: !databaseAvailable }, async () => {
+  // Reproduces a real file a user uploaded: some spreadsheet-writing tools declare every
+  // OOXML element under a custom namespace prefix (<x:workbook>, <x:sheet>, ...) instead of
+  // the unprefixed default-namespace convention Excel itself and most other tools use. That
+  // form is still valid OOXML, but exceljs's own parser threw deep inside XML parsing
+  // instead of producing a clean error - surfaced to the user as a stuck, silently-broken
+  // upload with no feedback at all.
+  const JSZip = (await import('jszip')).default
+  const session = await login()
+  const headers = { authorization: session.authorization }
+  const stamp = Date.now()
+
+  const buffer = await buildOnboardingWorkbookBuffer({
+    owners: [[`OWN-${stamp}`, `Prefixed XML Owner ${stamp}`, '0711000000', `prefixed-xml-${stamp}@test.local`, 'Percentage', 10]],
+  })
+  const zip = await JSZip.loadAsync(buffer)
+  const xmlNames = Object.keys(zip.files).filter((name) => name.endsWith('.xml') && !zip.files[name].dir)
+  await Promise.all(xmlNames.map(async (name) => {
+    const content = await zip.file(name).async('string')
+    if (!/<(workbook|worksheet|sst|styleSheet)\b/.test(content)) return
+    const prefixed = content
+      .replace(/<(\/?)(workbook|worksheet|sheets|sheet|sheetData|row|c|v|sst|si|t|styleSheet)\b/g, '<$1x:$2')
+      .replace(/ xmlns="http:\/\/schemas\.openxmlformats\.org\/spreadsheetml\/2006\/main"/, ' xmlns:x="http://schemas.openxmlformats.org/spreadsheetml/2006/main"')
+    zip.file(name, prefixed)
+  }))
+  const prefixedBuffer = Buffer.from(await zip.generateAsync({ type: 'nodebuffer' }))
+
+  const response = await fetch(`${baseUrl}/imports/owners/preview`, { method: 'POST', headers, body: importFormData(prefixedBuffer) })
+  assert.equal(response.status, 200) // not a 500 crash
+  const result = await response.json()
+  assert.equal(result.sheets.owners.counts.create, 1)
+  assert.equal(result.sheets.owners.rows[0].fields.fullName, `Prefixed XML Owner ${stamp}`)
+})
+
+test('bulk import: a file whose column headers do not match the template is reported honestly, not silently treated as empty', { skip: !databaseAvailable }, async () => {
+  const session = await login()
+  const headers = { authorization: session.authorization }
+  const workbook = generateModuleTemplate('owners')
+  const sheet = workbook.getWorksheet('Owners')
+  // Overwrite the real header row with completely different column names.
+  ;['Reference Code', 'Full Legal Name', 'Contact Number', 'Email Address', 'Fee Scheme', 'Fee Rate'].forEach((label, i) => {
+    sheet.getCell(1, i + 1).value = label
+  })
+  sheet.getCell(2, 1).value = 'OWN1'
+  sheet.getCell(2, 2).value = 'Should Not Import'
+  const buffer = Buffer.from(await workbook.xlsx.writeBuffer())
+
+  const response = await fetch(`${baseUrl}/imports/owners/preview`, { method: 'POST', headers, body: importFormData(buffer) })
+  assert.equal(response.status, 200)
+  const result = await response.json()
+  assert.equal(result.headerMismatch, true)
+  assert.equal(result.ok, false) // previously this silently reported ok:true with 0 rows
+})
+
+test('bulk import: a record entered on the row immediately below the headers is never skipped - the exact bug a real user hit', { skip: !databaseAvailable }, async () => {
+  const session = await login()
+  const headers = { authorization: session.authorization }
+  const stamp = Date.now()
+
+  const workbook = generateModuleTemplate('owners')
+  const sheet = workbook.getWorksheet('Owners')
+  // Row 2 (immediately below the row-1 headers) is a REAL record, not a reserved example -
+  // the original bug treated this exact row as an example and silently dropped it.
+  sheet.getCell(2, 1).value = `OWN-${stamp}-1`
+  sheet.getCell(2, 2).value = `Demo Mwangaza Rental Holdings ${stamp}`
+  sheet.getCell(2, 3).value = '0711111111'
+  sheet.getCell(2, 4).value = `mwangaza-${stamp}@test.local`
+  sheet.getCell(3, 1).value = `OWN-${stamp}-2`
+  sheet.getCell(3, 2).value = `Demo Baraka Residential Properties ${stamp}`
+  sheet.getCell(3, 3).value = '0722222222'
+  sheet.getCell(3, 4).value = `baraka-${stamp}@test.local`
+  const buffer = Buffer.from(await workbook.xlsx.writeBuffer())
+
+  const previewResponse = await fetch(`${baseUrl}/imports/owners/preview`, { method: 'POST', headers, body: importFormData(buffer) })
+  const preview = await previewResponse.json()
+  assert.equal(preview.templateVersionRecognized, true)
+  assert.equal(preview.sheets.owners.counts.total, 2)
+  assert.equal(preview.sheets.owners.counts.create, 2)
+  assert.equal(preview.sheets.owners.rows[0].rowNumber, 2)
+  assert.equal(preview.sheets.owners.rows[0].fields.fullName, `Demo Mwangaza Rental Holdings ${stamp}`)
+
+  const confirmResponse = await fetch(`${baseUrl}/imports/owners/confirm`, { method: 'POST', headers, body: importFormData(buffer) })
+  const confirmed = await confirmResponse.json()
+  assert.deepEqual(confirmed.created, { owners: 2 }) // both, not one
+
+  const ownersList = await (await fetch(`${baseUrl}/owners`, { headers })).json()
+  assert.ok(ownersList.data.some((o) => o.email === `mwangaza-${stamp}@test.local`))
+  assert.ok(ownersList.data.some((o) => o.email === `baraka-${stamp}@test.local`))
+  for (const owner of ownersList.data.filter((o) => o.email === `mwangaza-${stamp}@test.local` || o.email === `baraka-${stamp}@test.local`)) {
+    await fetch(`${baseUrl}/owners/${owner.id}`, { method: 'DELETE', headers })
+  }
+})
+
+test('bulk import: a workbook from the previous template version is rejected with a clear message, never silently misread', { skip: !databaseAvailable }, async () => {
+  const session = await login()
+  const headers = { authorization: session.authorization }
+
+  // Reconstructs the shape of the old (V1) template: a START HERE sheet, headers on row 3,
+  // an "example" on row 4, real data on row 5 - exactly what caused the original bug.
+  const workbook = new ExcelJS.Workbook()
+  const start = workbook.addWorksheet('START HERE')
+  start.getCell(1, 1).value = 'RAZZOPROPERTY_IMPORT_V1'
+  const sheet = workbook.addWorksheet('Owners')
+  sheet.getCell(3, 1).value = 'Owner Ref *'
+  sheet.getCell(3, 2).value = 'Owner Name *'
+  sheet.getCell(4, 1).value = 'OWN001'
+  sheet.getCell(4, 2).value = 'Example Owner'
+  sheet.getCell(5, 1).value = 'OWN002'
+  sheet.getCell(5, 2).value = 'A Real Owner Who Would Have Been Silently Dropped'
+  const buffer = Buffer.from(await workbook.xlsx.writeBuffer())
+
+  const response = await fetch(`${baseUrl}/imports/owners/preview`, { method: 'POST', headers, body: importFormData(buffer) })
+  assert.equal(response.status, 200)
+  const result = await response.json()
+  assert.equal(result.oldTemplateDetected, true)
+  assert.equal(result.ok, false)
+  assert.equal(result.templateVersionRecognized, false)
+})
+
+test('bulk import: downloaded templates have headers on row 1 and no example data, for every module', { skip: !databaseAvailable }, async () => {
+  const session = await login()
+  const headers = { authorization: session.authorization }
+  for (const moduleKey of ['owners', 'properties', 'units', 'tenants-leases', 'vendors']) {
+    // eslint-disable-next-line no-await-in-loop
+    const response = await fetch(`${baseUrl}/imports/${moduleKey}/template`, { headers })
+    assert.equal(response.status, 200)
+    // eslint-disable-next-line no-await-in-loop
+    const buffer = Buffer.from(await response.arrayBuffer())
+    const workbook = new ExcelJS.Workbook()
+    // eslint-disable-next-line no-await-in-loop
+    await workbook.xlsx.load(buffer)
+    assert.ok(!workbook.getWorksheet('START HERE'), `${moduleKey}: must not have a START HERE sheet`)
+    const sheet = workbook.worksheets[0]
+    assert.ok(cellTextIsHeader(sheet.getCell(1, 1).value), `${moduleKey}: row 1 must be headers`)
+    assert.equal(sheet.getCell(2, 1).value, null, `${moduleKey}: row 2 must be empty, not an example`)
+  }
+})
+
+function cellTextIsHeader(value) {
+  return typeof value === 'string' && value.length > 0
+}

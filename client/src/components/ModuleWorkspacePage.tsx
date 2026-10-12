@@ -9,6 +9,7 @@ import { RecordDetailModal } from './RecordDetailModal'
 import { SearchableSelect } from './SearchableSelect'
 import { WorkflowPanel } from './WorkflowPanel'
 import { BulkCreateUnitsModal } from '../modules/properties/BulkCreateUnitsModal'
+import { ImportModal } from '../modules/import/ImportModal'
 import type { DataTableRow, FormValues, ModulePageConfig, User } from '../types'
 import { hasPermission } from '../auth/permissions'
 import {
@@ -140,6 +141,7 @@ export function ModuleWorkspacePage({
   const [unitOccupancy, setUnitOccupancy] = useState<'all' | 'occupied' | 'vacant'>('all')
   const [unitPropertyFilter, setUnitPropertyFilter] = useState('')
   const [isBulkUnitsOpen, setIsBulkUnitsOpen] = useState(false)
+  const [isImportOpen, setIsImportOpen] = useState(false)
   const [refreshTick, setRefreshTick] = useState(0)
   const [rows, setRows] = useState<DataTableRow[]>([])
   const [lookups, setLookups] = useState<LookupCatalog | null>(null)
@@ -310,6 +312,15 @@ export function ModuleWorkspacePage({
                 Bulk create units
               </button>
             ) : null}
+            {moduleName === 'owners' || moduleName === 'units' ? (
+              <button
+                className="secondary-button page-header-action"
+                onClick={() => setIsImportOpen(true)}
+                type="button"
+              >
+                Import from Excel
+              </button>
+            ) : null}
             <button
               className="primary-button page-header-action"
               onClick={() => {
@@ -330,6 +341,16 @@ export function ModuleWorkspacePage({
           isOpen={isBulkUnitsOpen}
           onClose={() => setIsBulkUnitsOpen(false)}
           onCreated={() => setRefreshTick((current) => current + 1)}
+        />
+      ) : null}
+
+      {moduleName === 'owners' || moduleName === 'units' ? (
+        <ImportModal
+          contextPropertyId={moduleName === 'units' && effectiveFilters?.propertyId ? String(effectiveFilters.propertyId) : undefined}
+          isOpen={isImportOpen}
+          moduleKey={moduleName === 'units' ? 'units' : 'owners'}
+          onClose={() => setIsImportOpen(false)}
+          onImported={() => setRefreshTick((current) => current + 1)}
         />
       ) : null}
 

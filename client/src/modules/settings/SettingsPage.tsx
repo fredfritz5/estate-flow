@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Bell, Building2, ChevronLeft, ChevronRight, Cloud, KeyRound, Plus, Send, ShieldCheck, Sparkles } from 'lucide-react'
+import { Bell, Building2, ChevronLeft, ChevronRight, Cloud, KeyRound, Plus, Send, ShieldCheck, Sparkles, Upload } from 'lucide-react'
 import { NavLink } from 'react-router-dom'
 import { toast } from 'sonner'
 import { FormModal } from '../../components/FormModal'
@@ -37,9 +37,22 @@ const setupSections = [
     status: 'Disabled',
     items: ['Billing rules, reminder timeline, message templates, and recipients - one page.'],
   },
+  {
+    title: 'Data Import',
+    icon: Upload,
+    status: 'Available',
+    items: ['Bring in existing owners, properties, units, tenants, and vendors from an Excel workbook.'],
+  },
 ]
 
 type SetupSectionTitle = typeof setupSections[number]['title']
+
+// Sections that need a full page of their own (not a schema-driven FormModal) navigate
+// here instead of opening the generic modal.
+const sectionRoutes: Partial<Record<SetupSectionTitle, string>> = {
+  'Rent Collection Automation': '/settings/rent-collection',
+  'Data Import': '/settings/data-import',
+}
 
 // 'Rent Collection Automation' has no entry here - "Configure" navigates to its own full
 // page instead, since it needs a lot more than a schema-driven FormModal can express.
@@ -342,9 +355,9 @@ export function SettingsPage() {
               {items.map((item) => <li key={item}>{item}</li>)}
             </ul>
             <div className="settings-card-actions">
-              {title === 'Rent Collection Automation' ? (
-                <NavLink className="text-button settings-card-action" to="/settings/rent-collection">
-                  Configure
+              {sectionRoutes[title] ? (
+                <NavLink className="text-button settings-card-action" to={sectionRoutes[title]}>
+                  {title === 'Data Import' ? 'Open' : 'Configure'}
                 </NavLink>
               ) : (
                 <button className="text-button settings-card-action" onClick={() => setActiveSetup(title)} type="button">

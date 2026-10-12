@@ -6,6 +6,7 @@ import { FormModal } from '../../components/FormModal'
 import { ConfirmModal } from '../../components/ConfirmModal'
 import { PageHeader } from '../../components/PageHeader'
 import { CreateTenantModal } from './CreateTenantModal'
+import { ImportModal } from '../import/ImportModal'
 import { tenantsPageConfig } from './tenants.config'
 import { apiErrorMessage, formWithLookups, lookupsApi, rentalsApi } from '../../api'
 import type { LookupCatalog } from '../../api/lookups'
@@ -21,6 +22,7 @@ export function TenantsPage({ user }: { user: User | null }) {
   const [view, setView] = useState<'current' | 'history'>('current')
   const [propertyFilter, setPropertyFilter] = useState('')
   const [isCreateOpen, setIsCreateOpen] = useState(false)
+  const [isImportOpen, setIsImportOpen] = useState(false)
   const [editingRow, setEditingRow] = useState<DataTableRow | null>(null)
   const [pendingDelete, setPendingDelete] = useState<DataTableRow | null>(null)
 
@@ -54,11 +56,23 @@ export function TenantsPage({ user }: { user: User | null }) {
         summary={tenantsPageConfig.summary}
         icon={Users}
         action={canCreate ? (
-          <button className="primary-button page-header-action" onClick={() => setIsCreateOpen(true)} type="button">
-            <Plus size={18} />
-            Add tenant
-          </button>
+          <div className="page-header-actions">
+            <button className="secondary-button page-header-action" onClick={() => setIsImportOpen(true)} type="button">
+              Import from Excel
+            </button>
+            <button className="primary-button page-header-action" onClick={() => setIsCreateOpen(true)} type="button">
+              <Plus size={18} />
+              Add tenant
+            </button>
+          </div>
         ) : undefined}
+      />
+
+      <ImportModal
+        isOpen={isImportOpen}
+        moduleKey="tenants-leases"
+        onClose={() => setIsImportOpen(false)}
+        onImported={() => load()}
       />
 
       <div className="view-toggle page-section" role="tablist">

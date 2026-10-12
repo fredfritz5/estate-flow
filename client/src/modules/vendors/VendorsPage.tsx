@@ -4,6 +4,7 @@ import { toast } from 'sonner'
 import { PageHeader } from '../../components/PageHeader'
 import { FormModal } from '../../components/FormModal'
 import { ConfirmModal } from '../../components/ConfirmModal'
+import { ImportModal } from '../import/ImportModal'
 import { apiErrorMessage, workflowsApi } from '../../api'
 import type { WorkflowRecord } from '../../api'
 import { maintenanceWorkflowForms } from '../../config/maintenanceWorkflowForms'
@@ -30,6 +31,7 @@ export function VendorsPage({ user }: { user: User | null }) {
   const [isEditing, setIsEditing] = useState(false)
   const [isConfirmingDelete, setIsConfirmingDelete] = useState(false)
   const [selectedVendorId, setSelectedVendorId] = useState<number | null>(null)
+  const [isImportOpen, setIsImportOpen] = useState(false)
 
   function load() {
     return Promise.all([workflowsApi.vendors(), workflowsApi.workOrders(), workflowsApi.vendorBills()])
@@ -68,18 +70,30 @@ export function VendorsPage({ user }: { user: User | null }) {
         summary="Service providers available for maintenance work, with their job history in one place."
         icon={Wrench}
         action={canAddVendor ? (
-          <button
-            className="primary-button page-header-action"
-            onClick={() => {
-              setIsEditing(false)
-              setIsFormOpen(true)
-            }}
-            type="button"
-          >
-            <Plus size={18} />
-            Add vendor
-          </button>
+          <div className="page-header-actions">
+            <button className="secondary-button page-header-action" onClick={() => setIsImportOpen(true)} type="button">
+              Import from Excel
+            </button>
+            <button
+              className="primary-button page-header-action"
+              onClick={() => {
+                setIsEditing(false)
+                setIsFormOpen(true)
+              }}
+              type="button"
+            >
+              <Plus size={18} />
+              Add vendor
+            </button>
+          </div>
         ) : undefined}
+      />
+
+      <ImportModal
+        isOpen={isImportOpen}
+        moduleKey="vendors"
+        onClose={() => setIsImportOpen(false)}
+        onImported={() => load()}
       />
 
       <section className="content-grid page-section">

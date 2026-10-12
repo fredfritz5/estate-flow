@@ -5,6 +5,7 @@ import { ConfirmModal } from '../../components/ConfirmModal'
 import { FormModal } from '../../components/FormModal'
 import { PageHeader } from '../../components/PageHeader'
 import { FeaturedInventory, PropertySnapshot } from './PropertyPanels'
+import { ImportModal } from '../import/ImportModal'
 import { propertyFormConfig } from './properties.config'
 import { formWithLookups, lookupsApi } from '../../api'
 import type { LookupCatalog } from '../../api/lookups'
@@ -21,6 +22,7 @@ type PropertiesPageProps = {
   onReactivateProperty: (propertyId: string) => void
   onSelectProperty: (propertyId: string) => void
   onSaveProperty: (values: FormValues, propertyId?: string) => void
+  onPropertiesImported: () => void
 }
 
 export function PropertiesPage({
@@ -33,8 +35,10 @@ export function PropertiesPage({
   onReactivateProperty,
   onSelectProperty,
   onSaveProperty,
+  onPropertiesImported,
 }: PropertiesPageProps) {
   const [isFormOpen, setIsFormOpen] = useState(false)
+  const [isImportOpen, setIsImportOpen] = useState(false)
   const [isEditing, setIsEditing] = useState(false)
   const [isConfirmingDelete, setIsConfirmingDelete] = useState(false)
   const [isConfirmingDecommission, setIsConfirmingDecommission] = useState(false)
@@ -92,18 +96,30 @@ export function PropertiesPage({
         summary="Create property profiles, review ownership details, and keep every listing tied to its units, files, leases, and reporting."
         icon={Building2}
         action={
-          <button
-            className="primary-button page-header-action"
-            onClick={() => {
-              setIsEditing(false)
-              setIsFormOpen(true)
-            }}
-            type="button"
-          >
-            <Plus size={18} />
-            Add property
-          </button>
+          <div className="page-header-actions">
+            <button className="secondary-button page-header-action" onClick={() => setIsImportOpen(true)} type="button">
+              Import from Excel
+            </button>
+            <button
+              className="primary-button page-header-action"
+              onClick={() => {
+                setIsEditing(false)
+                setIsFormOpen(true)
+              }}
+              type="button"
+            >
+              <Plus size={18} />
+              Add property
+            </button>
+          </div>
         }
+      />
+
+      <ImportModal
+        isOpen={isImportOpen}
+        moduleKey="properties"
+        onClose={() => setIsImportOpen(false)}
+        onImported={onPropertiesImported}
       />
 
       <div className="view-toggle page-section" role="tablist">
